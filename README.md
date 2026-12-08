@@ -1,6 +1,6 @@
 # MBALA — Application de gestion de boutique de vêtements
 
-Application web de gestion interne d'une boutique de vêtements, développée dans le cadre du projet académique à ITUniversity.
+Application web de gestion interne d'une boutique de vêtements.
 
 ## 1. Technologies utilisées
 
@@ -160,5 +160,3 @@ Mbala/
 - Les comptes de démonstration sont destinés aux essais de l'application.
 
 ---
-
-**Projet académique Mbala — ITUniversity, décembre 2026.**

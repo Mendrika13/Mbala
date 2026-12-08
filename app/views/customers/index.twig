@@ -1,0 +1,73 @@
+{% extends 'layout.twig' %}
+
+{% block title %}Clients — MBALA{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <h1>Clients ({{ pagination.total }})</h1>
+        <p class="muted">Répertoire des clients enregistrés en boutique.</p>
+    </div>
+    <a href="/clients/creer" class="btn btn-primary">+ Nouveau client</a>
+</div>
+
+<form method="get" action="/clients" class="filter-bar card">
+    <input type="text" name="q" value="{{ filters.q }}" placeholder="Rechercher par nom, téléphone, e-mail...">
+    <select name="sort">
+        <option value="created_at" {{ filters.sort == 'created_at' ? 'selected' : '' }}>Trier par date d'ajout</option>
+        <option value="full_name" {{ filters.sort == 'full_name' ? 'selected' : '' }}>Trier par nom</option>
+        <option value="phone" {{ filters.sort == 'phone' ? 'selected' : '' }}>Trier par téléphone</option>
+    </select>
+    <select name="dir">
+        <option value="DESC" {{ filters.dir == 'DESC' ? 'selected' : '' }}>Décroissant</option>
+        <option value="ASC" {{ filters.dir == 'ASC' ? 'selected' : '' }}>Croissant</option>
+    </select>
+    <button type="submit" class="btn btn-secondary">Filtrer</button>
+    {% if filters.q %}
+        <a href="/clients" class="btn btn-ghost">Réinitialiser</a>
+    {% endif %}
+</form>
+
+{% if pagination.items is empty %}
+    <div class="empty-state card">
+        <h3>Aucun client trouvé</h3>
+        <p class="muted">Aucun client ne correspond à votre recherche ou aucun client n'a encore été enregistré.</p>
+        <a href="/clients/creer" class="btn btn-primary mt-sm">Ajouter un premier client</a>
+    </div>
+{% else %}
+    <div class="table-wrap card">
+        <table>
+            <thead>
+                <tr>
+                    <th>Nom complet</th>
+                    <th>Téléphone</th>
+                    <th>E-mail</th>
+                    <th>Commandes</th>
+                    <th>Total achats</th>
+                    <th class="text-right">Actions</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for c in pagination.items %}
+                <tr>
+                    <td><a href="/clients/{{ c.id }}" class="link-bold">{{ c.full_name }}</a></td>
+                    <td>{{ c.phone }}</td>
+                    <td>{{ c.email ?: '—' }}</td>
+                    <td>{{ c.orders_count }}</td>
+                    <td>{{ format_ar(c.total_spent) }}</td>
+                    <td class="text-right actions-cell">
+                        <a href="/clients/{{ c.id }}" class="btn btn-ghost btn-sm">Détail</a>
+                        <a href="/clients/{{ c.id }}/modifier" class="btn btn-secondary btn-sm">Modifier</a>
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+
+    {% include 'partials/pagination.twig' with {
+        pagination: pagination,
+        base_url: '/clients?q=' ~ filters.q|url_encode ~ '&sort=' ~ filters.sort ~ '&dir=' ~ filters.dir
+    } %}
+{% endif %}
+{% endblock %}
