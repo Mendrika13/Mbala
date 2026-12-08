@@ -1,0 +1,162 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Controller;
+
+use App\Model\AuditLog;
+use App\Model\User;
+use App\Utils\Session;
+use App\Utils\Validator;
+use Flight;
+
+class AuthController
+{
+    public function registerForm(): void
+    {
+        if (Session::user()) {
+            Flight::redirect('/');
+            return;
+        }
+        Flight::renderView('auth/register.twig', ['old' => Session::getOldInput()]);
+    }
+
+    public function register(): void
+    {
+        $fullName = Validator::cleanString($_POST['full_name'] ?? '', 120);
+        $email = Validator::cleanString($_POST['email'] ?? '', 180);
+        $password = (string)($_POST['password'] ?? '');
+        $confirm = (string)($_POST['password_confirm'] ?? '');
+
+        Session::setOldInput($_POST);
+
+        if (mb_strlen($fullName) < 2) {
+            Session::flash('error', 'Le nom complet doit contenir au moins 2 caractères.');
+            Flight::redirect('/inscription');
+            return;
+        }
+        if (!Validator::isValidEmail($email)) {
+            Session::flash('error', 'Veuillez saisir une adresse e-mail valide.');
+            Flight::redirect('/inscription');
+            return;
+        }
+        if (mb_strlen($password) < 8) {
+            Session::flash('error', 'Le mot de passe doit contenir au moins 8 caractères.');
+            Flight::redirect('/inscription');
+            return;
+        }
+        if ($password !== $confirm) {
+            Session::flash('error', 'La confirmation du mot de passe ne correspond pas.');
+            Flight::redirect('/inscription');
+            return;
+        }
+
+        $userModel = new User();
+        if ($userModel->findByEmailWithAuth($email)) {
+            Session::flash('error', 'Cette adresse e-mail est déjà associée à un compte.');
+            Flight::redirect('/inscription');
+            return;
+        }
+
+        // RG-03 : rôle forcé à 'utilisateur' côté serveur
+        $userId = $userModel->create($fullName, $email, $password);
+        $created = $userModel->findById($userId);
+
+        (new AuditLog())->log($userId, 'REGISTER', 'users', $userId, "Inscription du compte {$email}");
+        Session::setUser($created);
+        Session::flash('success', 'Bienvenue sur Mbala ! Votre compte employé a été créé.');
+        Flight::redirect('/clients');
+    }
+
+    public function loginForm(): void
+    {
+        if (Session::user()) {
+            Flight::redirect('/');
+            return;
+        }
+        Flight::renderView('auth/login.twig', ['old' => Session::getOldInput()]);
+    }
+
+    public function login(): void
+    {
+        $email = Validator::cleanString($_POST['email'] ?? '', 180);
+        $password = (string)($_POST['password'] ?? '');
+        Session::setOldInput(['email' => $email]);
+
+        $userModel = new User();
+        $user = $userModel->findByEmailWithAuth($email);
+
+        // RG-02 : message neutre, pas de révélation sur l'existence de l'e-mail
+        $genericError = 'Identifiants incorrects ou compte temporairement indisponible.';
+
+        if (!$user) {
+            Session::flash('error', $genericError);
+            Flight::redirect('/connexion');
+            return;
+        }
+
+        if ((int)$user['is_active'] !== 1) {
+            Session::flash('error', $genericError);
+            Flight::redirect('/connexion');
+            return;
+        }
+
+        if (!empty($user['locked_until']) && strtotime($user['locked_until']) > time()) {
+            Session::flash('error', 'Trop de tentatives échouées. Réessayez dans quelques minutes.');
+            Flight::redirect('/connexion');
+            return;
+        }
+
+        if (!password_verify($password, $user['password_hash'])) {
+            $userModel->recordFailedLogin((int)$user['id'], (int)$user['failed_attempts']);
+            (new AuditLog())->log((int)$user['id'], 'LOGIN_FAILED', 'users', (int)$user['id'], 'Échec de connexion');
+            Session::flash('error', $genericError);
+            Flight::redirect('/connexion');
+            return;
+        }
+
+        $userModel->resetLoginAttempts((int)$user['id']);
+        Session::setUser($user);
+        (new AuditLog())->log((int)$user['id'], 'LOGIN', 'users', (int)$user['id'], 'Connexion réussie');
+
+        Session::flash('success', "Bonjour {$user['full_name']} !");
+        if (in_array($user['role'], ['gestionnaire', 'administrateur'], true)) {
+            Flight::redirect('/tableau-de-bord');
+        } else {
+            Flight::redirect('/clients');
+        }
+    }
+
+    public function logout(): void
+    {
+        $user = Session::user();
+        if ($user) {
+            (new AuditLog())->log((int)$user['id'], 'LOGOUT', 'users', (int)$user['id'], 'Déconnexion');
+        }
+        Session::logout();
+        Session::start($_ENV['SESSION_NAME'] ?? 'mbala_session');
+        Session::flash('success', 'Vous avez été déconnecté.');
+        Flight::redirect('/connexion');
+    }
+
+    public function forgotPasswordForm(): void
+    {
+        Flight::renderView('auth/forgot_password.twig');
+    }
+
+    public function forgotPassword(): void
+    {
+        $email = Validator::cleanString($_POST['email'] ?? '', 180);
+        $userModel = new User();
+        $user = $userModel->findByEmailWithAuth($email);
+
+        if ($user && (int)$user['is_active'] === 1) {
+            $token = $userModel->createPasswordResetToken((int)$user['id']);
+            (new AuditLog())->log((int)$user['id'], 'PASSWORD_RESET_REQUEST', 'users', (int)$user['id'], "Jeton généré : {$token}");
+        }
+
+        // Réponse neutre systématique
+        Session::flash('success', 'Si cette adresse e-mail existe dans notre système, une procédure de réinitialisation a été enregistrée.');
+        Flight::redirect('/connexion');
+    }
+}

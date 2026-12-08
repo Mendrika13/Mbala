@@ -1,87 +1,65 @@
 <?php
 
-/**
- * Application bootstrap — one robust layout only.
- *
- * Flow:
- *   public/index.php
- *     → vendor/autoload
- *     → load .env → $_ENV
- *     → Flight::app()
- *     → config.php (literals) + Config::mergeEnv
- *     → apply flight.* / timezone / CSP nonce
- *     → services.php (Tracy, SimplePdo, Twig, Session, Dice)
- *     → routes.php
- *     → $app->start()
- */
+declare(strict_types=1);
 
-$ds = DIRECTORY_SEPARATOR;
-$projectRoot = dirname(__DIR__, 2);
+use App\Utils\Csrf;
+use App\Utils\Database;
+use App\Utils\Session;
+use Dotenv\Dotenv;
+use Twig\Environment;
+use Twig\Loader\FilesystemLoader;
+use Twig\TwigFunction;
 
-require $projectRoot . $ds . 'vendor' . $ds . 'autoload.php';
+$root = dirname(__DIR__, 2);
 
-use App\Utils\Config;
-use App\Utils\Env;
-
-// Layer 1: .env / real environment (secrets + deploy overrides)
-Env::load($projectRoot . $ds . '.env');
-
-$configPath = __DIR__ . $ds . 'config.php';
-if (file_exists($configPath) === false) {
-    Flight::halt(
-        500,
-        'Config file not found. Copy app/config/config_sample.php to app/config/config.php'
-    );
+if (file_exists($root . '/.env')) {
+    Dotenv::createImmutable($root)->load();
 }
 
-// Prefer instance over static facade for testability
-$app = Flight::app();
+$debug = filter_var($_ENV['APP_DEBUG'] ?? 'false', FILTER_VALIDATE_BOOLEAN);
+ini_set('display_errors', $debug ? '1' : '0');
+error_reporting($debug ? E_ALL : 0);
 
-// Layer 2: literal config.php (Runway config:set / config:get safe)
-$fileConfig = require $configPath;
+Session::start($_ENV['SESSION_NAME'] ?? 'mbala_session');
 
-// Layer 3: merge — env wins for mapped keys when set
-$merged = Config::mergeEnv($fileConfig, $_ENV);
-$config = new Config($merged);
-
-// Side effects from config (not inside the return array)
-$timezone = (string) $config->get('app.timezone', 'UTC');
-if ($timezone !== '') {
-    date_default_timezone_set($timezone);
+$dbPath = $root . '/' . ($_ENV['DB_PATH'] ?? 'database/mbala.sqlite');
+if (!file_exists($dbPath)) {
+    // Auto-initialisation si la base SQLite n'existe pas encore
+    require_once $root . '/database/init.php';
 }
 
-if (function_exists('mb_internal_encoding') === true) {
-    mb_internal_encoding('UTF-8');
-}
+Flight::register('db', PDO::class, [$dbPath], function (PDO $db) {
+    $db->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+    $db->setAttribute(PDO::ATTR_DEFAULT_FETCH_MODE, PDO::FETCH_ASSOC);
+    $db->exec('PRAGMA foreign_keys = ON;');
+});
 
-error_reporting(E_ALL);
+// Enregistrement de Twig
+$loader = new FilesystemLoader($root . '/app/views');
+$twig = new Environment($loader, [
+    'cache' => false,
+    'autoescape' => 'html',
+    'strict_variables' => false,
+]);
 
-// Flight core settings from merged Config
-$app->set('flight.base_url', $config->baseUrl());
-$app->set('flight.case_sensitive', false);
-$app->set('flight.log_errors', true);
-// Let Tracy handle errors when debug is on
-$app->set('flight.handle_errors', $config->isDebug() === false);
-$app->set('flight.views.path', __DIR__ . $ds . '..' . $ds . 'views');
-$app->set('flight.views.extension', '.twig');
-$app->set('flight.content_length', false);
-// Harden: do not allow X-HTTP-Method-Override / _method spoofing unless you need it
-$app->set('flight.allow_method_override', false);
-// Harden: keep native View templates inside flight.views.path (Twig has its own loader root).
-// Harmless on older core that ignores the key; applied when flightphp/core supports it.
-$app->set('flight.views.restrict_to_path', true);
+$twig->addFunction(new TwigFunction('csrf_field', fn(): string => Csrf::field(), ['is_safe' => ['html']]));
+$twig->addFunction(new TwigFunction('csrf_token', fn(): string => Csrf::token()));
+$twig->addFunction(new TwigFunction('current_user', fn(): ?array => Session::user()));
+$twig->addFunction(new TwigFunction('flashes', fn(): array => Session::consumeFlashes()));
+$twig->addFunction(new TwigFunction('has_role', fn(array $roles): bool => Session::hasRole($roles)));
+$twig->addFunction(new TwigFunction('format_ar', fn(float|int|string $amount): string => number_format((float)$amount, 0, ',', ' ') . ' Ar'));
 
-// CSP nonce per request (used by SecurityHeadersMiddleware + Twig globals)
-$nonce = bin2hex(random_bytes(16));
-$app->set('csp_nonce', $nonce);
+Flight::set('twig', $twig);
 
-// Expose project root for commands/services that need filesystem paths
-$app->set('app.project_root', $projectRoot);
+Flight::map('renderView', function (string $template, array $data = []): void {
+    /** @var Environment $twig */
+    $twig = Flight::get('twig');
+    $data['current_path'] = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?: '/';
+    echo $twig->render($template, $data);
+});
 
-// Services: Tracy, DB, Twig, Session, Dice + container handler
-require __DIR__ . $ds . 'services.php';
-
-$router = $app->router();
-require __DIR__ . $ds . 'routes.php';
-
-$app->start();
+// Gestionnaire 404 personnalisé (RG-11)
+Flight::map('notFound', function (): void {
+    http_response_code(404);
+    Flight::renderView('errors/404.twig');
+});
