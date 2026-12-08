@@ -1,0 +1,63 @@
+{% extends 'layout.twig' %}
+
+{% block title %}{{ customer.full_name }} — MBALA{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <a href="/clients" class="back-link">← Retour aux clients</a>
+        <h1>{{ customer.full_name }}</h1>
+    </div>
+    <div class="actions-cell">
+        <a href="/commandes/creer?customer_id={{ customer.id }}" class="btn btn-primary">+ Nouvelle commande</a>
+        <a href="/clients/{{ customer.id }}/modifier" class="btn btn-secondary">Modifier</a>
+        {% if has_role(['gestionnaire', 'administrateur']) %}
+            <form method="post" action="/clients/{{ customer.id }}/supprimer" class="inline-form" onsubmit="return confirm('Confirmer l’archivage de ce client ? Son historique de commandes sera conservé.');">
+                {{ csrf_field() }}
+                <button type="submit" class="btn btn-danger">Supprimer</button>
+            </form>
+        {% endif %}
+    </div>
+</div>
+
+<div class="grid-2">
+    <div class="card">
+        <h3>Coordonnées</h3>
+        <dl class="detail-list mt-sm">
+            <dt>Téléphone</dt><dd>{{ customer.phone }}</dd>
+            <dt>E-mail</dt><dd>{{ customer.email ?: 'Non renseigné' }}</dd>
+            <dt>Adresse</dt><dd>{{ customer.address ?: 'Non renseignée' }}</dd>
+            <dt>Notes</dt><dd>{{ customer.notes ?: 'Aucune note' }}</dd>
+            <dt>Client depuis</dt><dd>{{ customer.created_at }}</dd>
+        </dl>
+    </div>
+
+    <div class="card">
+        <h3>Commandes du client ({{ orders|length }})</h3>
+        {% if orders is empty %}
+            <p class="muted mt-sm">Aucune commande enregistrée pour ce client.</p>
+        {% else %}
+            <table class="mt-sm">
+                <thead>
+                    <tr>
+                        <th>Référence</th>
+                        <th>Date</th>
+                        <th>Statut</th>
+                        <th>Total</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for o in orders %}
+                    <tr>
+                        <td><a href="/commandes/{{ o.id }}" class="link-bold">{{ o.reference }}</a></td>
+                        <td>{{ o.created_at|slice(0, 10) }}</td>
+                        <td><span class="status-badge status-{{ o.status }}">{{ statuses[o.status] }}</span></td>
+                        <td>{{ format_ar(o.total_amount) }}</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        {% endif %}
+    </div>
+</div>
+{% endblock %}

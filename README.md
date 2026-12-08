@@ -1,6 +1,5 @@
 # MBALA — Application de gestion de boutique de vêtements
 
-Application web de gestion interne d'une boutique de vêtements.
 
 ## 1. Technologies utilisées
 
@@ -159,4 +158,3 @@ Mbala/
 - Le fichier `.env` contient la configuration locale et ne doit pas être partagé.
 - Les comptes de démonstration sont destinés aux essais de l'application.
 
----
