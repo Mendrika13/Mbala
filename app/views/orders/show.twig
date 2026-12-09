@@ -1,0 +1,87 @@
+{% extends 'layout.twig' %}
+
+{% block title %}{{ order.reference }} — MBALA{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <a href="/commandes" class="back-link">← Retour aux commandes</a>
+        <h1>{{ order.reference }}</h1>
+        <span class="status-badge status-{{ order.status }}">{{ statuses[order.status] }}</span>
+    <div class="actions-cell">
+        {% if can_modify and order.status == 'en_attente' %}
+            <a href="/commandes/{{ order.id }}/modifier" class="btn btn-secondary">Modifier</a>
+        {% endif %}
+
+        {% if next_status and has_role(['gestionnaire', 'administrateur']) %}
+            <form method="post" action="/commandes/{{ order.id }}/statut" class="inline-form">
+                {{ csrf_field() }}
+                <button type="submit" class="btn btn-primary">Passer à « {{ statuses[next_status] }} »</button>
+            </form>
+        {% endif %}
+
+        {% if order.status == 'en_attente' and has_role(['gestionnaire', 'administrateur']) %}
+            <form method="post" action="/commandes/{{ order.id }}/annuler" class="inline-form" onsubmit="return confirm('Annuler cette commande ? Le stock sera restitué.');">
+                {{ csrf_field() }}
+                <button type="submit" class="btn btn-danger">Annuler la commande</button>
+            </form>
+        {% endif %}
+    </div>
+    </div>
+</div>
+
+<div class="grid-2">
+    <div class="card">
+        <h3>Client</h3>
+        <dl class="detail-list mt-sm">
+            <dt>Nom</dt><dd><a href="/clients/{{ order.customer_id }}" class="link-bold">{{ order.customer_name }}</a></dd>
+            <dt>Téléphone</dt><dd>{{ order.customer_phone }}</dd>
+            <dt>E-mail</dt><dd>{{ order.customer_email ?: 'Non renseigné' }}</dd>
+            <dt>Adresse</dt><dd>{{ order.customer_address ?: 'Non renseignée' }}</dd>
+        </dl>
+    </div>
+
+    <div class="card">
+        <h3>Commande</h3>
+        <dl class="detail-list mt-sm">
+            <dt>Date</dt><dd>{{ order.created_at }}</dd>
+            <dt>Prise par</dt><dd>{{ order.employee_name }}</dd>
+            <dt>Notes</dt><dd>{{ order.notes ?: 'Aucune note' }}</dd>
+        </dl>
+    </div>
+</div>
+
+<div class="card mt-sm">
+    <h3>Lignes de la commande</h3>
+    <table class="mt-sm">
+        <thead>
+            <tr>
+                <th>Produit</th>
+                <th>Taille</th>
+                <th>Couleur</th>
+                <th>Prix unitaire</th>
+                <th>Quantité</th>
+                <th>Sous-total</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for item in order.items %}
+            <tr>
+                <td>{{ item.product_name_snapshot }}</td>
+                <td>{{ item.size_snapshot }}</td>
+                <td>{{ item.color_snapshot }}</td>
+                <td>{{ format_ar(item.unit_price) }}</td>
+                <td>{{ item.quantity }}</td>
+                <td>{{ format_ar(item.subtotal) }}</td>
+            </tr>
+            {% endfor %}
+        </tbody>
+        <tfoot>
+            <tr>
+                <th colspan="5" class="text-right">Total</th>
+                <th>{{ format_ar(order.total_amount) }}</th>
+            </tr>
+        </tfoot>
+    </table>
+</div>
+{% endblock %}

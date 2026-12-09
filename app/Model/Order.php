@@ -18,14 +18,23 @@ class Order extends BaseModel
         'annulee' => 'Annulée',
     ];
 
-    public function paginate(
+        /** Étape suivante autorisée pour chaque statut (un seul sens). */
+    public const NEXT_STATUS = [
+        'en_attente' => 'confirmee',
+        'confirmee' => 'preparee',
+        'preparee' => 'livree',
+    ];
+
+        public function paginate(
         ?int $onlyUserId = null,
         string $search = '',
         string $status = '',
         string $sort = 'created_at',
         string $dir = 'DESC',
         int $page = 1,
-        int $perPage = 10
+        int $perPage = 10,
+        string $dateFrom = '',
+        string $dateTo = ''
     ): array {
         $allowedSort = ['reference', 'total_amount', 'status', 'created_at'];
         if (!in_array($sort, $allowedSort, true)) {
@@ -34,7 +43,7 @@ class Order extends BaseModel
         $dir = strtoupper($dir) === 'DESC' ? 'DESC' : 'ASC';
         $offset = ($page - 1) * $perPage;
 
-        $conditions = [];
+        $conditions = ['o.deleted_at IS NULL'];
         $params = [];
 
         if ($onlyUserId !== null) {
@@ -49,8 +58,16 @@ class Order extends BaseModel
             $conditions[] = 'o.status = :status';
             $params[':status'] = $status;
         }
+        if ($dateFrom !== '') {
+            $conditions[] = 'o.created_at >= :date_from';
+            $params[':date_from'] = $dateFrom . ' 00:00:00';
+        }
+        if ($dateTo !== '') {
+            $conditions[] = 'o.created_at <= :date_to';
+            $params[':date_to'] = $dateTo . ' 23:59:59';
+        }
 
-        $where = $conditions ? 'WHERE ' . implode(' AND ', $conditions) : '';
+        $where = 'WHERE ' . implode(' AND ', $conditions);
 
         $countStmt = $this->db->prepare(
             "SELECT COUNT(*) FROM orders o JOIN customers c ON c.id = o.customer_id {$where}"
@@ -66,7 +83,7 @@ class Order extends BaseModel
                 JOIN customers c ON c.id = o.customer_id
                 JOIN users u ON u.id = o.user_id
                 {$where}
-                ORDER BY o.{$sort} {$dir}
+                ORDER BY o.{$sort} {$dir}, o.id {$dir}
                 LIMIT :limit OFFSET :offset";
 
         $stmt = $this->db->prepare($sql);
@@ -94,7 +111,7 @@ class Order extends BaseModel
              FROM orders o
              JOIN customers c ON c.id = o.customer_id
              JOIN users u ON u.id = o.user_id
-             WHERE o.id = ?'
+             WHERE o.id = ? AND o.deleted_at IS NULL'
         );
         $stmt->execute([$id]);
         $order = $stmt->fetch();
@@ -115,11 +132,36 @@ class Order extends BaseModel
             'SELECT o.*, u.full_name AS employee_name
              FROM orders o
              JOIN users u ON u.id = o.user_id
-             WHERE o.customer_id = ?
+             WHERE o.customer_id = ? AND o.deleted_at IS NULL
              ORDER BY o.created_at DESC'
         );
         $stmt->execute([$customerId]);
         return $stmt->fetchAll();
+    }
+
+         /**
+     * Produits proposables dans le formulaire de commande.
+     * $keepQty : [product_id => quantité] des lignes déjà dans la commande modifiée.
+     * Ces produits restent proposés, et leur stock affiché inclut la quantité déjà réservée.
+     */
+    public function availableProducts(array $keepQty = []): array
+    {
+        $ids = array_map('intval', array_keys($keepQty));
+        $sql = 'SELECT id, name, size, color, price, stock
+                FROM products
+                WHERE (is_archived = 0 AND deleted_at IS NULL AND stock > 0)';
+        if ($ids !== []) {
+            $sql .= ' OR id IN (' . implode(',', $ids) . ')';
+        }
+        $sql .= ' ORDER BY name ASC, size ASC';
+
+        $rows = $this->db->query($sql)->fetchAll();
+        foreach ($rows as $i => $row) {
+            if (isset($keepQty[(int)$row['id']])) {
+                $rows[$i]['stock'] = (int)$row['stock'] + (int)$keepQty[(int)$row['id']];
+            }
+        }
+        return $rows;
     }
 
     /**
@@ -162,7 +204,7 @@ class Order extends BaseModel
                 $prodStmt->execute([$productId]);
                 $product = $prodStmt->fetch();
 
-                if (!$product || (int)$product['is_archived'] === 1) {
+                if (!$product || (int)$product['is_archived'] === 1 || $product['deleted_at'] !== null) {
                     throw new DomainException("Un produit sélectionné n'est plus disponible.");
                 }
                 if ((int)$product['stock'] < $qty) {
@@ -275,13 +317,9 @@ class Order extends BaseModel
         }
     }
 
-    public function updateStatus(int $orderId, string $newStatus): void
+        public function updateStatus(int $orderId, string $newStatus): void
     {
-        if (!array_key_exists($newStatus, self::STATUSES) || $newStatus === 'annulee') {
-            throw new DomainException('Statut invalide. Utilisez l’action dédiée pour annuler une commande.');
-        }
-
-        $stmt = $this->db->prepare('SELECT status FROM orders WHERE id = ?');
+        $stmt = $this->db->prepare('SELECT status FROM orders WHERE id = ? AND deleted_at IS NULL');
         $stmt->execute([$orderId]);
         $current = $stmt->fetchColumn();
 
@@ -291,8 +329,124 @@ class Order extends BaseModel
         if ($current === 'annulee') {
             throw new DomainException('Une commande annulée ne peut plus changer de statut.');
         }
+        if ((self::NEXT_STATUS[$current] ?? null) !== $newStatus) {
+            throw new DomainException('Ce changement de statut n\'est pas autorisé.');
+        }
 
-        $upd = $this->db->prepare('UPDATE orders SET status = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?');
-        $upd->execute([$newStatus, $orderId]);
+        $upd = $this->db->prepare(
+            'UPDATE orders SET status = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND status = ?'
+        );
+        $upd->execute([$newStatus, $orderId, $current]);
+        if ($upd->rowCount() !== 1) {
+            throw new DomainException('Cette commande vient d\'être modifiée par quelqu\'un d\'autre.');
+        }
+    }
+
+    /**
+     * Remplace les lignes d'une commande « En attente », recalcule le total et ajuste les stocks.
+     * Tout est dans une transaction : si une étape échoue, rien n'est modifié.
+     *
+     * @param array<int, array{product_id: int, quantity: int}> $lines
+     */
+    public function updateLinesAtomic(int $orderId, array $lines, string $notes = ''): void
+    {
+        if (empty($lines)) {
+            throw new DomainException('La commande doit contenir au moins un article.');
+        }
+
+        // Fusionner d'éventuelles lignes en double sur le même produit
+        $aggregated = [];
+        foreach ($lines as $line) {
+            $pid = (int)($line['product_id'] ?? 0);
+            $qty = (int)($line['quantity'] ?? 0);
+            if ($pid <= 0 || $qty <= 0) {
+                throw new DomainException('Chaque quantité commandée doit être un entier strictement supérieur à zéro.');
+            }
+            $aggregated[$pid] = ($aggregated[$pid] ?? 0) + $qty;
+        }
+
+        $this->db->exec('BEGIN IMMEDIATE');
+        try {
+            $stmt = $this->db->prepare('SELECT id, status FROM orders WHERE id = ? AND deleted_at IS NULL');
+            $stmt->execute([$orderId]);
+            $order = $stmt->fetch();
+
+            if (!$order) {
+                throw new DomainException('Commande introuvable.');
+            }
+            if ($order['status'] !== 'en_attente') {
+                throw new DomainException('Seule une commande « En attente » peut être modifiée.');
+            }
+
+            // 1. Lire les anciennes lignes
+            $oldStmt = $this->db->prepare('SELECT * FROM order_items WHERE order_id = ?');
+            $oldStmt->execute([$orderId]);
+            $oldItems = [];
+            foreach ($oldStmt->fetchAll() as $item) {
+                $oldItems[(int)$item['product_id']] = $item;
+            }
+
+            // 2. Rendre au stock les quantités des anciennes lignes
+            $restore = $this->db->prepare('UPDATE products SET stock = stock + ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?');
+            foreach ($oldItems as $productId => $item) {
+                $restore->execute([(int)$item['quantity'], $productId]);
+            }
+
+            // 3. Supprimer les anciennes lignes
+            $this->db->prepare('DELETE FROM order_items WHERE order_id = ?')->execute([$orderId]);
+
+            // 4. Insérer les nouvelles lignes (avec contrôle du stock)
+            $prodStmt = $this->db->prepare('SELECT * FROM products WHERE id = ?');
+            $decStock = $this->db->prepare('UPDATE products SET stock = stock - ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND stock >= ?');
+            $lineStmt = $this->db->prepare(
+                'INSERT INTO order_items (order_id, product_id, product_name_snapshot, size_snapshot, color_snapshot, unit_price, quantity, subtotal)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
+            );
+
+            $total = 0.0;
+            foreach ($aggregated as $productId => $qty) {
+                $prodStmt->execute([$productId]);
+                $product = $prodStmt->fetch();
+                $old = $oldItems[$productId] ?? null;
+
+                if (!$product) {
+                    throw new DomainException('Un produit sélectionné n\'existe plus.');
+                }
+                // Un NOUVEAU produit doit être disponible ; un produit déjà commandé peut rester
+                if ($old === null && ((int)$product['is_archived'] === 1 || $product['deleted_at'] !== null)) {
+                    throw new DomainException('Un produit sélectionné n\'est plus disponible.');
+                }
+                if ((int)$product['stock'] < $qty) {
+                    throw new DomainException("Stock insuffisant pour « {$product['name']} ({$product['size']}) » (disponible : {$product['stock']}).");
+                }
+
+                // Produit déjà dans la commande : on garde le prix et les libellés d'origine
+                $unitPrice = $old !== null ? (float)$old['unit_price'] : (float)$product['price'];
+                $name = $old['product_name_snapshot'] ?? $product['name'];
+                $size = $old['size_snapshot'] ?? $product['size'];
+                $color = $old['color_snapshot'] ?? $product['color'];
+                $subtotal = round($unitPrice * $qty, 2);
+                $total += $subtotal;
+
+                $decStock->execute([$qty, $productId, $qty]);
+                if ($decStock->rowCount() !== 1) {
+                    throw new DomainException("Conflit de stock détecté sur l'article « {$name} ».");
+                }
+                $lineStmt->execute([$orderId, $productId, $name, $size, $color, $unitPrice, $qty, $subtotal]);
+            }
+
+            // 5. Recalculer le total de la commande
+            $upd = $this->db->prepare(
+                'UPDATE orders SET total_amount = ?, notes = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?'
+            );
+            $upd->execute([$total, $notes !== '' ? $notes : null, $orderId]);
+
+            $this->db->exec('COMMIT');
+        } catch (Throwable $e) {
+            if ($this->db->inTransaction()) {
+                $this->db->exec('ROLLBACK');
+            }
+            throw $e;
+        }
     }
 }

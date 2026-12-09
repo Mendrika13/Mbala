@@ -7,6 +7,7 @@ use App\Controller\CustomerController;
 use App\Middleware\AuthMiddleware;
 use App\Middleware\CsrfMiddleware;
 use App\Utils\Session;
+use App\Controller\OrderController;
 
 // Verify CSRF tokens for all POST requests.
 Flight::before('start', function (): void {
@@ -61,4 +62,39 @@ Flight::route('POST /clients/@id:[0-9]+/modifier', function (string $id) {
 Flight::route('POST /clients/@id:[0-9]+/supprimer', function (string $id) {
     AuthMiddleware::requireRole(['gestionnaire', 'administrateur']);
     (new CustomerController())->delete((int)$id);
+});
+// Commandes (Utilisateur et + ; un utilisateur ne voit que les siennes)
+Flight::route('GET /commandes', function () {
+    AuthMiddleware::requireRole(['utilisateur', 'gestionnaire', 'administrateur']);
+    (new OrderController())->index();
+});
+Flight::route('GET /commandes/@id:[0-9]+', function (string $id) {
+    AuthMiddleware::requireRole(['utilisateur', 'gestionnaire', 'administrateur']);
+    (new OrderController())->show((int)$id);
+});
+
+Flight::route('GET /commandes/creer', function () {
+    AuthMiddleware::requireRole(['utilisateur', 'gestionnaire', 'administrateur']);
+    (new OrderController())->createForm();
+});
+Flight::route('POST /commandes/creer', function () {
+    AuthMiddleware::requireRole(['utilisateur', 'gestionnaire', 'administrateur']);
+    (new OrderController())->store();
+});
+Flight::route('GET /commandes/@id:[0-9]+/modifier', function (string $id) {
+    AuthMiddleware::requireRole(['utilisateur', 'gestionnaire', 'administrateur']);
+    (new OrderController())->editForm((int)$id);
+});
+Flight::route('POST /commandes/@id:[0-9]+/modifier', function (string $id) {
+    AuthMiddleware::requireRole(['utilisateur', 'gestionnaire', 'administrateur']);
+    (new OrderController())->update((int)$id);
+});
+// Statut et annulation : Gestionnaire et Administrateur seulement
+Flight::route('POST /commandes/@id:[0-9]+/statut', function (string $id) {
+    AuthMiddleware::requireRole(['gestionnaire', 'administrateur']);
+    (new OrderController())->changeStatus((int)$id);
+});
+Flight::route('POST /commandes/@id:[0-9]+/annuler', function (string $id) {
+    AuthMiddleware::requireRole(['gestionnaire', 'administrateur']);
+    (new OrderController())->cancel((int)$id);
 });

@@ -1,0 +1,12 @@
+<div class="inline-row line-row" data-line>
+    <select name="lines[{{ index }}][product_id]" class="line-product" required>
+        <option value="">— Choisir un produit —</option>
+        {% for p in products %}
+            <option value="{{ p.id }}" data-price="{{ p.price }}" {{ p.id == product_id ? 'selected' : '' }}>
+                {{ p.name }} — {{ p.size }} / {{ p.color }} — {{ format_ar(p.price) }} (stock : {{ p.stock }})
+            </option>
+        {% endfor %}
+    </select>
+    <input type="number" name="lines[{{ index }}][quantity]" class="line-qty" value="{{ quantity }}" min="1" required aria-label="Quantité">
+    <button type="button" class="btn btn-ghost btn-sm remove-line">Retirer</button>
+</div>

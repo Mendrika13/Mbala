@@ -1,0 +1,124 @@
+{% extends 'layout.twig' %}
+
+{% block title %}Commandes — MBALA{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <h1>Commandes ({{ pagination.total }})</h1>
+        <p class="muted">Suivi des commandes de la boutique.</p>
+    </div>
+    <a href="/commandes/creer" class="btn btn-primary">+ Nouvelle commande</a>
+</div>
+
+<form method="get" action="/commandes" class="filter-bar card" id="filter-form">
+    <input type="hidden" name="sort" value="{{ filters.sort }}">
+    <input type="hidden" name="dir" value="{{ filters.dir }}">
+
+    <input type="text" id="q" name="q" value="{{ filters.q }}" placeholder="Référence, nom ou téléphone du client..." autocomplete="off" aria-label="Rechercher une commande">
+
+    <select name="status" aria-label="Filtrer par statut">
+        <option value="">Tous les statuts</option>
+        {% for key, label in statuses %}
+            <option value="{{ key }}" {{ filters.status == key ? 'selected' : '' }}>{{ label }}</option>
+        {% endfor %}
+    </select>
+
+    <label class="filter-date">Du <input type="date" name="date_from" value="{{ filters.date_from }}"></label>
+    <label class="filter-date">Au <input type="date" name="date_to" value="{{ filters.date_to }}"></label>
+
+    <button type="submit" class="btn btn-secondary">Filtrer</button>
+    {% if has_filters %}
+        <a href="/commandes?sort={{ filters.sort }}&dir={{ filters.dir }}" class="btn btn-ghost">Réinitialiser</a>
+    {% endif %}
+</form>
+
+{% if pagination.items is empty %}
+    <div class="empty-state card">
+        {% if has_filters %}
+            <h3>Aucun résultat</h3>
+            <p class="muted">Aucune commande ne correspond à vos critères de recherche. Essayez d'élargir les dates, de changer de statut ou de modifier le texte recherché.</p>
+            <a href="/commandes" class="btn btn-secondary mt-sm">Réinitialiser les filtres</a>
+        {% else %}
+            <h3>Aucune commande pour le moment</h3>
+            <p class="muted">Aucune commande n'a encore été créée.</p>
+            <a href="/commandes/creer" class="btn btn-primary mt-sm">Créer une commande</a>
+        {% endif %}
+    </div>
+{% else %}
+    <div class="table-wrap card">
+        <table>
+            <thead>
+                <tr>
+                    <th {% if filters.sort == 'reference' %}aria-sort="{{ filters.dir == 'ASC' ? 'ascending' : 'descending' }}"{% endif %}>
+                        <a class="sort-link" href="/commandes?{{ base_query }}&sort=reference&dir={{ filters.sort == 'reference' and filters.dir == 'ASC' ? 'DESC' : 'ASC' }}">Référence{% if filters.sort == 'reference' %} {{ filters.dir == 'ASC' ? '▲' : '▼' }}{% endif %}</a>
+                    </th>
+                    <th>Client</th>
+                    <th {% if filters.sort == 'created_at' %}aria-sort="{{ filters.dir == 'ASC' ? 'ascending' : 'descending' }}"{% endif %}>
+                        <a class="sort-link" href="/commandes?{{ base_query }}&sort=created_at&dir={{ filters.sort == 'created_at' and filters.dir == 'ASC' ? 'DESC' : 'ASC' }}">Date{% if filters.sort == 'created_at' %} {{ filters.dir == 'ASC' ? '▲' : '▼' }}{% endif %}</a>
+                    </th>
+                    <th {% if filters.sort == 'status' %}aria-sort="{{ filters.dir == 'ASC' ? 'ascending' : 'descending' }}"{% endif %}>
+                        <a class="sort-link" href="/commandes?{{ base_query }}&sort=status&dir={{ filters.sort == 'status' and filters.dir == 'ASC' ? 'DESC' : 'ASC' }}">Statut{% if filters.sort == 'status' %} {{ filters.dir == 'ASC' ? '▲' : '▼' }}{% endif %}</a>
+                    </th>
+                    <th {% if filters.sort == 'total_amount' %}aria-sort="{{ filters.dir == 'ASC' ? 'ascending' : 'descending' }}"{% endif %}>
+                        <a class="sort-link" href="/commandes?{{ base_query }}&sort=total_amount&dir={{ filters.sort == 'total_amount' and filters.dir == 'ASC' ? 'DESC' : 'ASC' }}">Total{% if filters.sort == 'total_amount' %} {{ filters.dir == 'ASC' ? '▲' : '▼' }}{% endif %}</a>
+                    </th>
+                    <th class="text-right">Actions</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for o in pagination.items %}
+                <tr>
+                    <td><a href="/commandes/{{ o.id }}" class="link-bold">{{ o.reference }}</a></td>
+                    <td>{{ o.customer_name }}</td>
+                    <td>{{ o.created_at|slice(0, 10) }}</td>
+                    <td><span class="status-badge status-{{ o.status }}">{{ statuses[o.status] }}</span></td>
+                    <td>{{ format_ar(o.total_amount) }}</td>
+                    <td class="text-right actions-cell">
+                        <a href="/commandes/{{ o.id }}" class="btn btn-ghost btn-sm">Détail</a>
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+
+    {% include 'partials/pagination.twig' with {
+        pagination: pagination,
+        base_url: '/commandes?' ~ base_query ~ '&sort=' ~ filters.sort ~ '&dir=' ~ filters.dir
+    } %}
+{% endif %}
+
+<script nonce="{{ csp_nonce }}">
+(function () {
+    var form = document.getElementById('filter-form');
+    var q = document.getElementById('q');
+    var timer = null;
+
+    // Recherche avec délai : on attend 400 ms sans frappe avant d'envoyer
+    q.addEventListener('input', function () {
+        clearTimeout(timer);
+        timer = setTimeout(function () {
+            try { sessionStorage.setItem('mbala_focus_q', '1'); } catch (e) {}
+            form.submit();
+        }, 400);
+    });
+
+    // Statut et dates : envoi immédiat au changement
+    ['status', 'date_from', 'date_to'].forEach(function (name) {
+        form.elements[name].addEventListener('change', function () {
+            form.submit();
+        });
+    });
+
+    // Après rechargement, on remet le curseur à la fin du champ de recherche
+    try {
+        if (sessionStorage.getItem('mbala_focus_q') === '1') {
+            sessionStorage.removeItem('mbala_focus_q');
+            q.focus();
+            q.setSelectionRange(q.value.length, q.value.length);
+        }
+    } catch (e) {}
+})();
+</script>
+{% endblock %}

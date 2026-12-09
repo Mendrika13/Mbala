@@ -17,6 +17,7 @@
             <nav class="nav" aria-label="Navigation principale">
                 {% if current_user() %}
                     <a href="/clients">Clients</a>
+                    <a href="/commandes">Commandes</a>
                     <a href="/clients/creer">Nouveau client</a>
                     <form method="post" action="/deconnexion">
                         {{ csrf_field() }}

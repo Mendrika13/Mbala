@@ -304,3 +304,13 @@ th { font-size: 0.85rem; text-transform: uppercase; letter-spacing: 0.04em; colo
 .mt-sm { margin-top: 10px; }
 .mt-md { margin-top: 18px; }
 .mt-lg { margin-top: 28px; }
+
+/* Lignes du formulaire de commande */
+.line-row { align-items: stretch; }
+.line-row select { flex: 1 1 auto; min-width: 0; }
+.line-row input[type="number"] { width: 90px; flex: 0 0 90px; }
+
+/* Tri par colonne et filtres de date */
+.sort-link { color: inherit; text-decoration: none; }
+.sort-link:hover { text-decoration: underline; }
+.filter-date { display: inline-flex; align-items: center; gap: 6px; font-size: 0.9rem; flex: 1 1 180px; }

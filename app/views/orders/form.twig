@@ -1,0 +1,114 @@
+{% extends 'layout.twig' %}
+
+{% block title %}{{ is_edit ? 'Modifier la commande' : 'Nouvelle commande' }} — MBALA{% endblock %}
+
+{% block content %}
+<div class="form-container">
+    <a href="/commandes" class="back-link">← Retour aux commandes</a>
+    <div class="card mt-sm">
+        <h1>{{ is_edit ? 'Modifier la commande ' ~ order.reference : 'Nouvelle commande' }}</h1>
+
+        <form method="post" action="{{ is_edit ? '/commandes/' ~ order.id ~ '/modifier' : '/commandes/creer' }}" class="form-stack mt-md" id="order-form">
+            {{ csrf_field() }}
+
+            {% if is_edit %}
+                <div class="form-group">
+                    <label>Client</label>
+                    <p><strong>{{ order.customer_name }}</strong> <span class="muted">(non modifiable)</span></p>
+                </div>
+            {% else %}
+                <div class="form-group">
+                    <label for="customer_id">Client *</label>
+                    <select id="customer_id" name="customer_id" required>
+                        <option value="">— Choisir un client —</option>
+                        {% for c in customers %}
+                            <option value="{{ c.id }}" {{ c.id == selected_customer ? 'selected' : '' }}>{{ c.full_name }} ({{ c.phone }})</option>
+                        {% endfor %}
+                    </select>
+                </div>
+            {% endif %}
+
+            <h3>Articles</h3>
+            <div id="lines" class="form-stack">
+                {% for line in lines %}
+                    {% include 'partials/order_line.twig' with {
+                        index: loop.index0,
+                        products: products,
+                        product_id: line.product_id|default(''),
+                        quantity: line.quantity|default(1)
+                    } %}
+                {% endfor %}
+            </div>
+
+            <div>
+                <button type="button" id="add-line" class="btn btn-secondary">+ Ajouter un article</button>
+            </div>
+
+            <p><strong>Total estimé : <span id="order-total">0 Ar</span></strong>
+                <span class="muted">(le total officiel est recalculé par le serveur)</span></p>
+
+            <div class="form-group">
+                <label for="notes">Notes</label>
+                <textarea id="notes" name="notes" rows="3">{{ notes }}</textarea>
+            </div>
+
+            <div class="actions-cell">
+                <button type="submit" class="btn btn-primary">{{ is_edit ? 'Enregistrer les modifications' : 'Enregistrer la commande' }}</button>
+                <a href="/commandes" class="btn btn-ghost">Annuler</a>
+            </div>
+        </form>
+    </div>
+</div>
+
+{# Modèle d'une ligne vide, copié par le JavaScript. __INDEX__ est remplacé à chaque ajout. #}
+<template id="line-template">
+    {% include 'partials/order_line.twig' with {
+        index: '__INDEX__',
+        products: products,
+        product_id: '',
+        quantity: 1
+    } %}
+</template>
+
+<script nonce="{{ csp_nonce }}">
+(function () {
+    var container = document.getElementById('lines');
+    var template = document.getElementById('line-template');
+    var totalEl = document.getElementById('order-total');
+    var nextIndex = container.querySelectorAll('[data-line]').length;
+
+    function updateTotal() {
+        var total = 0;
+        container.querySelectorAll('[data-line]').forEach(function (row) {
+            var select = row.querySelector('.line-product');
+            var qty = parseInt(row.querySelector('.line-qty').value, 10) || 0;
+            var option = select.options[select.selectedIndex];
+            var price = option && option.dataset.price ? parseFloat(option.dataset.price) : 0;
+            total += price * qty;
+        });
+        totalEl.textContent = total.toLocaleString('fr-FR') + ' Ar';
+    }
+
+    document.getElementById('add-line').addEventListener('click', function () {
+        container.insertAdjacentHTML('beforeend', template.innerHTML.replace(/__INDEX__/g, nextIndex));
+        nextIndex++;
+        updateTotal();
+    });
+
+    container.addEventListener('click', function (event) {
+        if (!event.target.classList.contains('remove-line')) {
+            return;
+        }
+        // On garde toujours au moins une ligne
+        if (container.querySelectorAll('[data-line]').length > 1) {
+            event.target.closest('[data-line]').remove();
+            updateTotal();
+        }
+    });
+
+    container.addEventListener('input', updateTotal);
+    container.addEventListener('change', updateTotal);
+    updateTotal();
+})();
+</script>
+{% endblock %}
