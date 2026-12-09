@@ -15,7 +15,13 @@
                 MBALA
             </a>
             <nav class="nav" aria-label="Navigation principale">
+                <a href="/produits">Produits</a>
+                <a href="/categories">Catégories</a>
                 {% if current_user() %}
+                    <a href="/profile">Mon profil</a>
+                    {% if has_role(['administrateur']) %}
+                        <a href="/admin/catalogue/corbeille">Corbeille</a>
+                    {% endif %}
                     <a href="/clients">Clients</a>
                     <a href="/commandes">Commandes</a>
                     <a href="/clients/creer">Nouveau client</a>
@@ -36,5 +42,6 @@
         {% endfor %}
         {% block content %}{% endblock %}
     </main>
+    {% block scripts %}{% endblock %}
 </body>
 </html>

@@ -22,6 +22,21 @@ class User extends BaseModel
         return $row ?: null;
     }
 
+    public function emailExists(string $email, ?int $exceptUserId = null): bool
+    {
+        $sql = 'SELECT 1 FROM users WHERE LOWER(email) = ?';
+        $params = [mb_strtolower(trim($email))];
+        if ($exceptUserId !== null) {
+            $sql .= ' AND id != ?';
+            $params[] = $exceptUserId;
+        }
+
+        $stmt = $this->db->prepare($sql . ' LIMIT 1');
+        $stmt->execute($params);
+
+        return $stmt->fetchColumn() !== false;
+    }
+
     public function create(string $fullName, string $email, string $plainPassword): int
     {
         // RG-01 & RG-03 : hachage obligatoire, rôle forcé à 'utilisateur'
@@ -61,6 +76,27 @@ class User extends BaseModel
         $hash = password_hash($newPlainPassword, PASSWORD_DEFAULT);
         $stmt = $this->db->prepare('UPDATE users SET password_hash = ?, reset_token = NULL, reset_expires_at = NULL, updated_at = CURRENT_TIMESTAMP WHERE id = ?');
         $stmt->execute([$hash, $userId]);
+    }
+
+    public function changePassword(int $userId, string $currentPassword, string $newPassword): bool
+    {
+        $stmt = $this->db->prepare('SELECT password_hash FROM users WHERE id = ?');
+        $stmt->execute([$userId]);
+        $currentHash = $stmt->fetchColumn();
+
+        if (!is_string($currentHash) || !password_verify($currentPassword, $currentHash)) {
+            return false;
+        }
+
+        $newHash = password_hash($newPassword, PASSWORD_DEFAULT);
+        $update = $this->db->prepare(
+            'UPDATE users
+             SET password_hash = ?, reset_token = NULL, reset_expires_at = NULL, updated_at = CURRENT_TIMESTAMP
+             WHERE id = ? AND password_hash = ?'
+        );
+        $update->execute([$newHash, $userId, $currentHash]);
+
+        return $update->rowCount() === 1;
     }
 
     public function all(): array

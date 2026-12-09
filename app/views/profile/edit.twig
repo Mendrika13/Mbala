@@ -1,0 +1,120 @@
+{% extends 'layout.twig' %}
+
+{% block title %}Mon profil — MBALA{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <h1>Mon profil</h1>
+        <p class="muted">Gérez vos informations personnelles et votre mot de passe.</p>
+    </div>
+</div>
+
+<section class="card">
+    <h2>Informations personnelles</h2>
+    <form method="post" action="/profile" class="form-stack mt-md" data-loading-form>
+        {{ csrf_field() }}
+
+        <div class="form-group">
+            <label for="full_name">Nom complet</label>
+            <input
+                type="text"
+                id="full_name"
+                name="full_name"
+                value="{{ profile_values.full_name|default('')|e }}"
+                required
+                minlength="2"
+                maxlength="120"
+                autocomplete="name"
+                {% if profile_errors.full_name is defined %}aria-invalid="true" aria-describedby="full_name_error"{% endif %}
+            >
+            {% if profile_errors.full_name is defined %}
+                <p class="field-error" id="full_name_error" role="alert">{{ profile_errors.full_name|e }}</p>
+            {% endif %}
+        </div>
+
+        <div class="form-group">
+            <label for="email">Adresse e-mail</label>
+            <input
+                type="email"
+                id="email"
+                name="email"
+                value="{{ profile_values.email|default('')|e }}"
+                required
+                maxlength="180"
+                autocomplete="email"
+                {% if profile_errors.email is defined %}aria-invalid="true" aria-describedby="email_error"{% endif %}
+            >
+            {% if profile_errors.email is defined %}
+                <p class="field-error" id="email_error" role="alert">{{ profile_errors.email|e }}</p>
+            {% endif %}
+        </div>
+
+        <div class="form-group">
+            <span class="form-label">Rôle</span>
+            <p class="muted" aria-label="Rôle non modifiable">{{ user.role|e }} — non modifiable</p>
+        </div>
+
+        <button type="submit" class="btn btn-primary">Enregistrer le profil</button>
+    </form>
+</section>
+
+<section class="card mt-md">
+    <h2>Changer le mot de passe</h2>
+    <p class="muted">Le mot de passe actuel est requis. Le nouveau mot de passe doit contenir au moins 8 caractères.</p>
+    <form method="post" action="/profile/password" class="form-stack mt-md" data-loading-form>
+        {{ csrf_field() }}
+
+        <div class="form-group">
+            <label for="current_password">Mot de passe actuel</label>
+            <input
+                type="password"
+                id="current_password"
+                name="current_password"
+                required
+                autocomplete="current-password"
+                {% if password_errors.current_password is defined %}aria-invalid="true" aria-describedby="current_password_error"{% endif %}
+            >
+            {% if password_errors.current_password is defined %}
+                <p class="field-error" id="current_password_error" role="alert">{{ password_errors.current_password|e }}</p>
+            {% endif %}
+        </div>
+
+        <div class="form-group">
+            <label for="new_password">Nouveau mot de passe</label>
+            <input
+                type="password"
+                id="new_password"
+                name="new_password"
+                required
+                minlength="8"
+                maxlength="72"
+                autocomplete="new-password"
+                {% if password_errors.new_password is defined %}aria-invalid="true" aria-describedby="new_password_error"{% endif %}
+            >
+            {% if password_errors.new_password is defined %}
+                <p class="field-error" id="new_password_error" role="alert">{{ password_errors.new_password|e }}</p>
+            {% endif %}
+        </div>
+
+        <div class="form-group">
+            <label for="password_confirm">Confirmer le nouveau mot de passe</label>
+            <input
+                type="password"
+                id="password_confirm"
+                name="password_confirm"
+                required
+                minlength="8"
+                maxlength="72"
+                autocomplete="new-password"
+                {% if password_errors.password_confirm is defined %}aria-invalid="true" aria-describedby="password_confirm_error"{% endif %}
+            >
+            {% if password_errors.password_confirm is defined %}
+                <p class="field-error" id="password_confirm_error" role="alert">{{ password_errors.password_confirm|e }}</p>
+            {% endif %}
+        </div>
+
+        <button type="submit" class="btn btn-primary">Changer le mot de passe</button>
+    </form>
+</section>
+{% endblock %}

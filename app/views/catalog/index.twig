@@ -1,0 +1,119 @@
+{% extends 'layout.twig' %}
+
+{% block title %}Produits — MBALA{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <h1>Catalogue des produits</h1>
+        <p class="muted">Les articles disponibles dans la boutique.</p>
+    </div>
+    {% if has_role(['gestionnaire', 'administrateur']) %}
+        <a href="/produits/creer" class="btn btn-primary">+ Nouveau produit</a>
+    {% endif %}
+</div>
+
+<form method="get" action="/produits" class="filter-bar card" id="catalog-filters">
+    <div class="form-group">
+        <label for="catalog-search">Rechercher</label>
+        <input
+            type="search"
+            id="catalog-search"
+            name="q"
+            value="{{ filters.q|e('html_attr') }}"
+            placeholder="Nom, référence, taille, couleur..."
+            maxlength="100"
+            autocomplete="off"
+            aria-describedby="catalog-search-help"
+        >
+        <small id="catalog-search-help" class="muted">La recherche se lance après une courte pause de saisie.</small>
+    </div>
+    <div class="form-group">
+        <label for="catalog-category">Catégorie</label>
+        <select id="catalog-category" name="category">
+            <option value="">Toutes les catégories</option>
+            {% for category in categories %}
+                <option value="{{ category.id }}" {{ filters.category == category.id ? 'selected' : '' }}>{{ category.name|e }}</option>
+            {% endfor %}
+        </select>
+    </div>
+    <div class="form-group">
+        <label for="catalog-sort">Trier par</label>
+        <select id="catalog-sort" name="sort">
+            <option value="name" {{ filters.sort == 'name' ? 'selected' : '' }}>Nom</option>
+            <option value="price" {{ filters.sort == 'price' ? 'selected' : '' }}>Prix</option>
+            <option value="category" {{ filters.sort == 'category' ? 'selected' : '' }}>Catégorie</option>
+            <option value="created_at" {{ filters.sort == 'created_at' ? 'selected' : '' }}>Date d'ajout</option>
+            <option value="id" {{ filters.sort == 'id' ? 'selected' : '' }}>Identifiant</option>
+        </select>
+    </div>
+    <div class="form-group">
+        <label for="catalog-direction">Ordre</label>
+        <select id="catalog-direction" name="dir">
+            <option value="asc" {{ filters.dir == 'asc' ? 'selected' : '' }}>Croissant</option>
+            <option value="desc" {{ filters.dir == 'desc' ? 'selected' : '' }}>Décroissant</option>
+        </select>
+    </div>
+    <div class="actions-cell">
+        <button type="submit" class="btn btn-secondary">Appliquer</button>
+        {% if filters.q or filters.category or filters.sort != 'name' or filters.dir != 'asc' %}
+            <a href="/produits" class="btn btn-ghost">Réinitialiser</a>
+        {% endif %}
+    </div>
+</form>
+
+{% if products is empty %}
+    <div class="empty-state card">
+        <h3>Aucun résultat</h3>
+        <p class="muted">Aucun produit actif ne correspond aux critères de recherche actuels.</p>
+        {% if filters.q or filters.category %}
+            <a href="/produits" class="btn btn-ghost mt-sm">Effacer les filtres</a>
+        {% endif %}
+        {% if has_role(['gestionnaire', 'administrateur']) %}
+            <a href="/produits/creer" class="btn btn-primary mt-sm">Ajouter un produit</a>
+        {% endif %}
+    </div>
+{% else %}
+    <div class="table-wrap card">
+        <table>
+            <thead>
+                <tr>
+                    <th>Produit</th>
+                    <th>Catégorie</th>
+                    <th>Référence</th>
+                    <th>Taille / couleur</th>
+                    <th>Prix</th>
+                    <th>Stock</th>
+                    <th class="text-right">Actions</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for product in products %}
+                <tr>
+                    <td>{{ product.name|e }}</td>
+                    <td>{{ product.category_name|e }}</td>
+                    <td>{{ product.sku|e }}</td>
+                    <td>{{ product.size|e }} / {{ product.color|e }}</td>
+                    <td>{{ format_ar(product.price) }}</td>
+                    <td>{{ product.stock }}</td>
+                    <td class="text-right actions-cell">
+                        <a href="/produits/{{ product.id }}" class="btn btn-ghost btn-sm">Détail</a>
+                        {% if has_role(['gestionnaire', 'administrateur']) %}
+                            <a href="/produits/{{ product.id }}/modifier" class="btn btn-secondary btn-sm">Modifier</a>
+                            <form method="post" action="/produits/{{ product.id }}/supprimer" class="inline-form" onsubmit="return confirm('Déplacer ce produit dans la corbeille ?');">
+                                {{ csrf_field() }}
+                                <button type="submit" class="btn btn-danger btn-sm">Mettre à la corbeille</button>
+                            </form>
+                        {% endif %}
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+{% endif %}
+{% endblock %}
+
+    {% block scripts %}
+    <script src="/js/catalog.js" defer></script>
+    {% endblock %}

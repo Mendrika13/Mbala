@@ -1,0 +1,62 @@
+{% extends 'layout.twig' %}
+
+{% block title %}Catégories — MBALA{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <h1>Catégories</h1>
+        <p class="muted">Parcourez les catégories du catalogue.</p>
+    </div>
+    {% if can_manage %}
+        <a href="/categories/creer" class="btn btn-primary">+ Nouvelle catégorie</a>
+    {% endif %}
+</div>
+
+{% if categories is empty %}
+    <div class="empty-state card">
+        <h3>Aucune catégorie</h3>
+        <p class="muted">Aucune catégorie n'a encore été créée.</p>
+        {% if can_manage %}
+            <a href="/categories/creer" class="btn btn-primary mt-sm">Créer une catégorie</a>
+        {% endif %}
+    </div>
+{% else %}
+    <div class="table-wrap card">
+        <table>
+            <thead>
+                <tr>
+                    <th>Nom</th>
+                    <th>Description</th>
+                    <th>Produits liés</th>
+                    {% if can_manage %}<th class="text-right">Actions</th>{% endif %}
+                </tr>
+            </thead>
+            <tbody>
+                {% for category in categories %}
+                <tr>
+                    <td>{{ category.name|e }}</td>
+                    <td>{{ category.description ? category.description|e : '—' }}</td>
+                    <td>{{ category.linked_product_count }}</td>
+                    {% if can_manage %}
+                        <td class="text-right">
+                            <div class="actions-cell">
+                                <a href="/categories/{{ category.id }}/modifier" class="btn btn-secondary btn-sm">Modifier</a>
+                                {% if category.linked_product_count == 0 %}
+                                    <form method="post" action="/categories/{{ category.id }}/supprimer" class="inline-form" onsubmit="return confirm('Déplacer cette catégorie dans la corbeille ?');">
+                                        {{ csrf_field() }}
+                                        <button type="submit" class="btn btn-danger btn-sm">Mettre à la corbeille</button>
+                                    </form>
+                                {% else %}
+                                    <span class="muted">Suppression bloquée : produits liés</span>
+                                {% endif %}
+                            </div>
+                        </td>
+                    {% endif %}
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+{% endif %}
+{% endblock %}

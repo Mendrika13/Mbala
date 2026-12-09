@@ -194,7 +194,9 @@ class Order extends BaseModel
                 throw new DomainException('Le client sélectionné est introuvable ou archivé.');
             }
 
-            $prodStmt = $this->db->prepare('SELECT * FROM products WHERE id = ?');
+            $prodStmt = $this->db->prepare(
+                'SELECT * FROM products WHERE id = ? AND deleted_at IS NULL'
+            );
             $decStockStmt = $this->db->prepare('UPDATE products SET stock = stock - ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND stock >= ?');
 
             $totalAmount = 0.0;
