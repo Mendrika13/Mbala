@@ -7,13 +7,13 @@
 
 | Champ | Valeur |
 |---|---|
-| Membre 1 (nom, prénom) | … |
-| ETU 1 (numéro étudiant du membre 1) | … |
-| Membre 2 (nom, prénom) | … |
-| ETU 2 (numéro étudiant du membre 2) | … |
-| Contexte choisi (gargote, papeterie, autre) | … |
-| Nom du projet | … |
-| Adresse du dépôt Git | … |
+| Membre 1 (nom, prénom) | Fabio |
+| ETU 1 (numéro étudiant du membre 1) | 4309 |
+| Membre 2 (nom, prénom) | Mendrika |
+| ETU 2 (numéro étudiant du membre 2) | 4182 |
+| Contexte choisi (gargote, papeterie, autre) | App de vente de ventements |
+| Nom du projet | Mbala |
+| Adresse du dépôt Git | https://github.com/Mendrika13/Mbala.git |
 
 **Légende des statuts :** `À faire` · `En cours` · `Terminé` · `Bloqué`
 
@@ -23,10 +23,10 @@
 
 | # | Étape | Statut | Date de fin |
 |---|---|---|---|
-| 1 | Organisation du binôme | À faire | … |
-| 2 | Environnement installé | À faire | … |
-| 3 | Premier « Hello » avec Flight | À faire | … |
-| 4 | Cahier des charges lu et note de recherche commencée | À faire | … |
+| 1 | Organisation du binôme | Términé | 07/12/26 |
+| 2 | Environnement installé | Términé | 07/12/26 |
+| 3 | Premier « Hello » avec Flight | Términé | 07/12/26 |
+| 4 | Cahier des charges lu et note de recherche commencée | Términé | 08/12/26 |
 | 5 | Modèle de données et base SQLite | À faire | … |
 | 6 | Première entité de bout en bout (clients) | À faire | … |
 | 7 | Authentification et rôles | À faire | … |
@@ -37,58 +37,64 @@
 
 ## Étape 1 : Organisation du binôme
 
-- [ ] Contexte et nom du projet choisis
-- [ ] Dépôt Git partagé créé, les deux membres y ont accès
-- [ ] `.gitignore` en place (au minimum `vendor/`)
-- [ ] Règles de travail écrites (branches, messages de commit)
+- [X] Contexte et nom du projet choisis
+- [X] Dépôt Git partagé créé, les deux membres y ont accès
+- [X] `.gitignore` en place (au minimum `vendor/`)
+- [X] Règles de travail écrites (branches, messages de commit)
 
 **Répartition du travail pour cette étape :** …
 
-**Difficultés rencontrées :** …
+**Difficultés rencontrées :** … 
 
 ---
 
 ## Étape 2 : Environnement
 
-- [ ] PHP installé (version : …)
-- [ ] Composer installé (version : …)
-- [ ] Extension `pdo_sqlite` présente (vérifiée avec `php -m`)
+- [X] PHP installé (version : 8.4.26)
+- [X] Composer installé (version : 2.2.6)
+- [X] Extension `pdo_sqlite` présente (vérifiée avec `php -m`)
 - [ ] Environnement identique ou comparable chez les deux membres
 
-**Difficultés rencontrées et solutions trouvées :** …
+**Difficultés rencontrées et solutions trouvées :** version du php et composer pas vraiment identiques, à vérifier si ça va marcher.
 
 ---
 
 ## Étape 3 : Premier « Hello » avec Flight
 
-- [ ] FlightPHP installé
-- [ ] Une première route répond dans le navigateur
-- [ ] Choix de départ : minimal / squelette (barrer la mention inutile)
+- [X] FlightPHP installé
+- [X] Une première route répond dans le navigateur
+- [X] Choix de départ : squelette (barrer la mention inutile)
 - [ ] Le rôle de chaque dossier ou fichier principal est compris
 
 **Explication, en 3 lignes, du chemin parcouru par une requête (navigateur, route, réponse) :**
-
+Le navigateur envoie une requête HTTP vers l'URL configurée sur le serveur local. Puis, Le point d'entrée unique (`public/index.php`) intercepte la requête et le routeur de FlightPHP associe l'URL à la fonction ou route correspondante.
 …
 
 ---
 
 ## Étape 4 : Cahier des charges et note de recherche
 
-- [ ] Cahier des charges lu par les deux membres
-- [ ] Rôles et droits de chaque rôle définis (tableau ci-dessous)
-- [ ] Réponses aux pistes de recherche commencées
+- [X] Cahier des charges lu par les deux membres
+- [X] Rôles et droits de chaque rôle définis (tableau ci-dessous)
+- [X] Réponses aux pistes de recherche commencées
 
 **Droits par rôle :**
 
 | Action | Visiteur | Utilisateur | Gestionnaire | Administrateur |
 |---|---|---|---|---|
-| … | … | … | … | … |
+| Consulter le catalogue | Oui | Oui | Oui | Oui |
+| Gérer son panier | Non | Oui | Non | Non |
+| Passer une commande sans paiement | Non | Oui | Non | Non |
+| Consulter ses commandes | Non | Oui | Non | Non |
+| Gérer produits, variantes et stocks | Non | Non | Oui | Oui |
+| Gérer les commandes | Non | Non | Oui | Oui |
+| Gérer les utilisateurs et les rôles | Non | Non | Non | Oui |
 
 **Pistes de recherche traitées :**
 
 | Piste | Réponse en 3 à 5 lignes | Source consultée |
 |---|---|---|
-| … | … | … |
+| Stockage sécurisé des mots de passe | On ne stocke jamais un mot de passe en clair dans la base de données. On utilise la fonction PHP password_hash() pour le transformer en une chaîne illisible (hachage sécurisé). | Documentation officielle PHP |
 
 ---
 
@@ -102,7 +108,7 @@
 - [ ] Connexion PDO fonctionnelle
 
 **Entités retenues et choix importants (clés, contraintes, suppression logique ou non) :**
-
+Entités prévues : `users`, `products`, `product_variants`, `carts`, `cart_items`, `orders` et `order_items`.
 …
 
 **Difficultés rencontrées :** …
@@ -171,7 +177,7 @@ Une ligne par séance de travail.
 
 | Date | Durée | Réalisé | Reste à faire | Blocages |
 |---|---|---|---|---|
-| … | … | … | … | … |
+| 07/12/2026 | … | Vérification de PHP, Composer et pdo_sqlite ; intégration du squelette FlightPHP ; `composer install` ; serveur lancé ; page d'accueil et « Hello Mbala ! » validés ; cahier des charges rédigé | Poste du second membre ; règles Git ; note de recherche ; modèle et base SQLite ; entités | Erreur de syntaxe dans `routes.php` (commentaire non fermé), corrigée |
 
 ---
 
@@ -179,8 +185,8 @@ Une ligne par séance de travail.
 
 | Membre | Principales contributions |
 |---|---|
-| Membre 1 | … |
-| Membre 2 | … |
+| Membre 1 | Cœur métier et données : modèle SQLite, migrations, modèles, catalogue, produits, variantes, stocks, panier, commandes et annulations (responsabilités prévues). |
+| Membre 2 | Authentification et interface : besoins, maquettes, vues Twig, HTML/CSS/JS, inscription/connexion, middleware de rôles, navigation (responsabilités prévues). |
 
 ---
 
