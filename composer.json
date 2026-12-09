@@ -1,6 +1,6 @@
 {
-    "name": "flightphp/skeleton",
-    "description": "A Flight PHP framework skeleton app optimized for AI-assisted and human development",
+    "name": "mbala/gestion-boutique",
+    "description": "Application Mbala de gestion de boutique basée sur FlightPHP et SQLite",
     "keywords": [
         "microframework",
         "rest",
@@ -22,9 +22,10 @@
         }
     ],
     "require": {
-        "php": "^7.4 || ^8.0",
+        "php": "^8.0",
         "ext-json": "*",
         "ext-pdo": "*",
+        "ext-pdo_sqlite": "*",
         "flightphp/core": "^3.18",
         "flightphp/runway": "^1.2",
         "flightphp/active-record": "^0.7",
@@ -57,8 +58,8 @@
     },
     "scripts": {
         "start": "@php -S localhost:8000 -t public",
-        "test": "phpunit",
-        "analyse": "phpstan analyse --memory-limit=512M",
+        "test": "phpunit tests",
+        "analyse": "phpstan analyse app tests --memory-limit=512M",
         "phpstan": "@analyse",
         "check": [
             "@test",

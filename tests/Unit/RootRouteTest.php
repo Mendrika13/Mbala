@@ -4,17 +4,20 @@ declare(strict_types=1);
 
 namespace Tests\Unit;
 
-use App\Utils\Config;
 use flight\Engine;
 use flight\net\Request;
 use PHPUnit\Framework\TestCase;
+use Flight;
 
 class RootRouteTest extends TestCase
 {
     public function testRootRouteWritesHelloAndStopsRouting(): void
     {
         $app = new Engine();
-        $config = new Config(['database' => ['driver' => '']]);
+        Flight::setEngine($app);
+        $app->map('renderView', function (string $template) use ($app): void {
+            $app->response()->write($template);
+        });
         $router = $app->router();
 
         require dirname(__DIR__, 2) . '/app/config/routes.php';
@@ -34,6 +37,6 @@ class RootRouteTest extends TestCase
         }
 
         $this->assertNull($callback());
-        $this->assertSame('Hello Mbala !', $app->response()->getBody());
+        $this->assertSame('welcome.twig', $app->response()->getBody());
     }
 }

@@ -1,12 +1,11 @@
 {% if pagination.pages > 1 %}
 <nav class="pagination" aria-label="Pagination">
-    {% set sep = base_url ends with '?' ? '' : '&' %}
     {% if pagination.page > 1 %}
-        <a href="{{ base_url ~ sep ~ 'page=' ~ (pagination.page - 1) }}" class="btn btn-ghost btn-sm">← Précédent</a>
+        <a class="btn btn-secondary" href="{{ base_url }}&page={{ pagination.page - 1 }}">Précédent</a>
     {% endif %}
-    <span class="pagination-info">Page {{ pagination.page }} sur {{ pagination.pages }}</span>
+    <span>Page {{ pagination.page }} sur {{ pagination.pages }}</span>
     {% if pagination.page < pagination.pages %}
-        <a href="{{ base_url ~ sep ~ 'page=' ~ (pagination.page + 1) }}" class="btn btn-ghost btn-sm">Suivant →</a>
+        <a class="btn btn-secondary" href="{{ base_url }}&page={{ pagination.page + 1 }}">Suivant</a>
     {% endif %}
 </nav>
 {% endif %}

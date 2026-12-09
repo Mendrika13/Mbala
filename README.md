@@ -114,7 +114,13 @@ Ces comptes sont créés lors de l'initialisation de la base de données.
 Pour exécuter les tests automatisés avec PHPUnit :
 
 ```powershell
-.\vendor\bin\phpunit
+composer test
+```
+
+Pour vérifier également l'analyse statique :
+
+```powershell
+composer analyse
 ```
 
 ## 8. Structure principale du projet

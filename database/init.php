@@ -5,12 +5,10 @@ declare(strict_types=1);
 require_once dirname(__DIR__) . '/vendor/autoload.php';
 
 use App\Utils\Database;
-use Dotenv\Dotenv;
+use App\Utils\Env;
 
 $root = dirname(__DIR__);
-if (file_exists($root . '/.env')) {
-    Dotenv::createImmutable($root)->load();
-}
+Env::load($root . '/.env');
 
 $dbPath = $root . '/' . ($_ENV['DB_PATH'] ?? 'database/mbala.sqlite');
 if (file_exists($dbPath)) {

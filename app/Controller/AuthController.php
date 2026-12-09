@@ -120,11 +120,7 @@ class AuthController
         (new AuditLog())->log((int)$user['id'], 'LOGIN', 'users', (int)$user['id'], 'Connexion réussie');
 
         Session::flash('success', "Bonjour {$user['full_name']} !");
-        if (in_array($user['role'], ['gestionnaire', 'administrateur'], true)) {
-            Flight::redirect('/tableau-de-bord');
-        } else {
-            Flight::redirect('/clients');
-        }
+        Flight::redirect('/clients');
     }
 
     public function logout(): void

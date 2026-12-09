@@ -4,21 +4,22 @@ declare(strict_types=1);
 
 use App\Utils\Csrf;
 use App\Utils\Database;
+use App\Utils\Env;
 use App\Utils\Session;
-use Dotenv\Dotenv;
 use Twig\Environment;
 use Twig\Loader\FilesystemLoader;
 use Twig\TwigFunction;
 
 $root = dirname(__DIR__, 2);
 
-if (file_exists($root . '/.env')) {
-    Dotenv::createImmutable($root)->load();
-}
+Env::load($root . '/.env');
 
 $debug = filter_var($_ENV['APP_DEBUG'] ?? 'false', FILTER_VALIDATE_BOOLEAN);
 ini_set('display_errors', $debug ? '1' : '0');
 error_reporting($debug ? E_ALL : 0);
+
+Flight::set('flight.allow_method_override', false);
+Flight::set('flight.views.restrict_to_path', true);
 
 Session::start($_ENV['SESSION_NAME'] ?? 'mbala_session');
 
@@ -28,7 +29,7 @@ if (!file_exists($dbPath)) {
     require_once $root . '/database/init.php';
 }
 
-Flight::register('db', PDO::class, [$dbPath], function (PDO $db) {
+Flight::register('db', PDO::class, ['sqlite:' . $dbPath], function (PDO $db) {
     $db->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
     $db->setAttribute(PDO::ATTR_DEFAULT_FETCH_MODE, PDO::FETCH_ASSOC);
     $db->exec('PRAGMA foreign_keys = ON;');
@@ -42,6 +43,8 @@ $twig = new Environment($loader, [
     'strict_variables' => false,
 ]);
 
+$twig->addGlobal('base_url', '/');
+$twig->addGlobal('csp_nonce', bin2hex(random_bytes(16)));
 $twig->addFunction(new TwigFunction('csrf_field', fn(): string => Csrf::field(), ['is_safe' => ['html']]));
 $twig->addFunction(new TwigFunction('csrf_token', fn(): string => Csrf::token()));
 $twig->addFunction(new TwigFunction('current_user', fn(): ?array => Session::user()));
@@ -60,6 +63,6 @@ Flight::map('renderView', function (string $template, array $data = []): void {
 
 // Gestionnaire 404 personnalisé (RG-11)
 Flight::map('notFound', function (): void {
-    http_response_code(404);
+    Flight::response()->status(404);
     Flight::renderView('errors/404.twig');
 });
