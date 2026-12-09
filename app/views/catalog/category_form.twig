@@ -1,0 +1,31 @@
+{% extends 'layout.twig' %}
+
+{% block title %}{{ is_edit ? 'Modifier la catégorie' : 'Nouvelle catégorie' }} — MBALA{% endblock %}
+
+{% block content %}
+<div class="form-container">
+    <a href="/categories" class="back-link">← Retour aux catégories</a>
+    <div class="card mt-sm">
+        <h1>{{ is_edit ? 'Modifier la catégorie' : 'Créer une catégorie' }}</h1>
+
+        <form method="post" action="{{ is_edit ? '/categories/' ~ category.id ~ '/modifier' : '/categories/creer' }}" class="form-stack mt-md">
+            {{ csrf_field() }}
+
+            <div class="form-group">
+                <label for="name">Nom *</label>
+                <input type="text" id="name" name="name" value="{{ category.name|default('')|e('html_attr') }}" required minlength="2" maxlength="100">
+            </div>
+
+            <div class="form-group">
+                <label for="description">Description</label>
+                <textarea id="description" name="description" rows="4" maxlength="1000">{{ category.description|default('')|e }}</textarea>
+            </div>
+
+            <div class="actions-cell">
+                <button type="submit" class="btn btn-primary">{{ is_edit ? 'Enregistrer les modifications' : 'Créer la catégorie' }}</button>
+                <a href="/categories" class="btn btn-ghost">Annuler</a>
+            </div>
+        </form>
+    </div>
+</div>
+{% endblock %}

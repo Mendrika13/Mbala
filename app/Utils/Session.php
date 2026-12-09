@@ -36,6 +36,16 @@ class Session
         ];
     }
 
+    public static function syncUserProfile(string $fullName, string $email): void
+    {
+        if (!isset($_SESSION['user'])) {
+            return;
+        }
+
+        $_SESSION['user']['full_name'] = $fullName;
+        $_SESSION['user']['email'] = $email;
+    }
+
     public static function logout(): void
     {
         $_SESSION = [];

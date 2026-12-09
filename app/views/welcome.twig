@@ -10,10 +10,8 @@
     {% endif %}
 </div>
 <div class="card">
-    <h2>Gestion de la boutique</h2>
-    <p>Consultez et gérez le répertoire des clients de votre boutique.</p>
-    <a class="btn btn-primary" href="{{ current_user() ? '/clients' : '/connexion' }}">
-        {{ current_user() ? 'Voir les clients' : 'Se connecter' }}
-    </a>
+    <h2>Catalogue de la boutique</h2>
+    <p>Découvrez les produits et les catégories disponibles.</p>
+    <a class="btn btn-primary" href="/produits">Voir les produits</a>
 </div>
 {% endblock %}

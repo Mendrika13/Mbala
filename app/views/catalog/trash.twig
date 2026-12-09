@@ -1,0 +1,107 @@
+{% extends 'layout.twig' %}
+
+{% block title %}Corbeille du catalogue — MBALA{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <h1>Corbeille du catalogue</h1>
+        <p class="muted">Restauration et suppression définitive — accès administrateur uniquement.</p>
+    </div>
+    <a href="/produits" class="btn btn-ghost">Retour au catalogue</a>
+</div>
+
+<section class="card">
+    <h2>Produits supprimés</h2>
+    {% if products is empty %}
+        <p class="muted mt-sm">Aucun produit dans la corbeille.</p>
+    {% else %}
+        <div class="table-wrap mt-sm">
+            <table>
+                <thead>
+                    <tr>
+                        <th>Produit</th>
+                        <th>Catégorie</th>
+                        <th>Référence</th>
+                        <th>Commandes liées</th>
+                        <th>Mis à la corbeille</th>
+                        <th>Actions</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for product in products %}
+                    <tr>
+                        <td>{{ product.name|e }}</td>
+                        <td>{{ product.category_name|e }}</td>
+                        <td>{{ product.sku|e }}</td>
+                        <td>{{ product.order_item_count }}</td>
+                        <td>{{ product.deleted_at }}</td>
+                        <td>
+                            <div class="actions-cell">
+                                <form method="post" action="/admin/catalogue/produits/{{ product.id }}/restaurer">
+                                    {{ csrf_field() }}
+                                    <button type="submit" class="btn btn-secondary btn-sm">Restaurer</button>
+                                </form>
+                                {% if product.order_item_count == 0 %}
+                                    <form method="post" action="/admin/catalogue/produits/{{ product.id }}/supprimer-definitivement" onsubmit="return confirm('Supprimer définitivement ce produit ? Cette action est irréversible.');">
+                                        {{ csrf_field() }}
+                                        <button type="submit" class="btn btn-danger btn-sm">Supprimer définitivement</button>
+                                    </form>
+                                {% else %}
+                                    <span class="muted">Conservé pour l'historique des commandes</span>
+                                {% endif %}
+                            </div>
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    {% endif %}
+</section>
+
+<section class="card mt-md">
+    <h2>Catégories supprimées</h2>
+    {% if categories is empty %}
+        <p class="muted mt-sm">Aucune catégorie dans la corbeille.</p>
+    {% else %}
+        <div class="table-wrap mt-sm">
+            <table>
+                <thead>
+                    <tr>
+                        <th>Catégorie</th>
+                        <th>Produits liés</th>
+                        <th>Mis à la corbeille</th>
+                        <th>Actions</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for category in categories %}
+                    <tr>
+                        <td>{{ category.name|e }}</td>
+                        <td>{{ category.linked_product_count }}</td>
+                        <td>{{ category.deleted_at }}</td>
+                        <td>
+                            <div class="actions-cell">
+                                <form method="post" action="/admin/catalogue/categories/{{ category.id }}/restaurer">
+                                    {{ csrf_field() }}
+                                    <button type="submit" class="btn btn-secondary btn-sm">Restaurer</button>
+                                </form>
+                                {% if category.linked_product_count == 0 %}
+                                    <form method="post" action="/admin/catalogue/categories/{{ category.id }}/supprimer-definitivement" onsubmit="return confirm('Supprimer définitivement cette catégorie ? Cette action est irréversible.');">
+                                        {{ csrf_field() }}
+                                        <button type="submit" class="btn btn-danger btn-sm">Supprimer définitivement</button>
+                                    </form>
+                                {% else %}
+                                    <span class="muted">Conservée car des produits y font référence</span>
+                                {% endif %}
+                            </div>
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    {% endif %}
+</section>
+{% endblock %}

@@ -211,6 +211,8 @@ body {
 .form-stack { display: flex; flex-direction: column; gap: 16px; }
 .form-group { display: flex; flex-direction: column; gap: 6px; }
 .form-group label { font-weight: 600; font-size: 0.92rem; }
+.form-label { font-weight: 600; font-size: 0.92rem; }
+.field-error { color: var(--danger); font-size: 0.88rem; }
 
 input[type="text"],
 input[type="email"],

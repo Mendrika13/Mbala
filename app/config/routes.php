@@ -3,7 +3,9 @@
 declare(strict_types=1);
 
 use App\Controller\AuthController;
+use App\Controller\CatalogController;
 use App\Controller\CustomerController;
+use App\Controller\ProfileController;
 use App\Middleware\AuthMiddleware;
 use App\Middleware\CsrfMiddleware;
 use App\Utils\Session;
@@ -32,6 +34,80 @@ Flight::route('POST /connexion', [AuthController::class, 'login']);
 Flight::route('POST /deconnexion', [AuthController::class, 'logout']);
 Flight::route('GET /mot-de-passe-oublie', [AuthController::class, 'forgotPasswordForm']);
 Flight::route('POST /mot-de-passe-oublie', [AuthController::class, 'forgotPassword']);
+
+Flight::route('GET /profile', [ProfileController::class, 'edit']);
+Flight::route('POST /profile', [ProfileController::class, 'update']);
+Flight::route('POST /profile/password', [ProfileController::class, 'changePassword']);
+
+// Catalogue consultable sans compte ; gestion réservée aux gestionnaires et administrateurs.
+Flight::route('GET /produits', [CatalogController::class, 'index']);
+Flight::route('GET /produits/creer', function (): void {
+    AuthMiddleware::requireRole(['gestionnaire', 'administrateur']);
+    (new CatalogController())->createProductForm();
+});
+Flight::route('POST /produits/creer', function (): void {
+    AuthMiddleware::requireRole(['gestionnaire', 'administrateur']);
+    (new CatalogController())->storeProduct();
+});
+Flight::route('GET /produits/@id:[0-9]+', function (string $id): void {
+    (new CatalogController())->show((int) $id);
+});
+Flight::route('GET /produits/@id:[0-9]+/modifier', function (string $id): void {
+    AuthMiddleware::requireRole(['gestionnaire', 'administrateur']);
+    (new CatalogController())->editProductForm((int) $id);
+});
+Flight::route('POST /produits/@id:[0-9]+/modifier', function (string $id): void {
+    AuthMiddleware::requireRole(['gestionnaire', 'administrateur']);
+    (new CatalogController())->updateProduct((int) $id);
+});
+Flight::route('POST /produits/@id:[0-9]+/supprimer', function (string $id): void {
+    AuthMiddleware::requireRole(['gestionnaire', 'administrateur']);
+    (new CatalogController())->softDeleteProduct((int) $id);
+});
+
+Flight::route('GET /categories', [CatalogController::class, 'categories']);
+Flight::route('GET /categories/creer', function (): void {
+    AuthMiddleware::requireRole(['gestionnaire', 'administrateur']);
+    (new CatalogController())->createCategoryForm();
+});
+Flight::route('POST /categories/creer', function (): void {
+    AuthMiddleware::requireRole(['gestionnaire', 'administrateur']);
+    (new CatalogController())->storeCategory();
+});
+Flight::route('GET /categories/@id:[0-9]+/modifier', function (string $id): void {
+    AuthMiddleware::requireRole(['gestionnaire', 'administrateur']);
+    (new CatalogController())->editCategoryForm((int) $id);
+});
+Flight::route('POST /categories/@id:[0-9]+/modifier', function (string $id): void {
+    AuthMiddleware::requireRole(['gestionnaire', 'administrateur']);
+    (new CatalogController())->updateCategory((int) $id);
+});
+Flight::route('POST /categories/@id:[0-9]+/supprimer', function (string $id): void {
+    AuthMiddleware::requireRole(['gestionnaire', 'administrateur']);
+    (new CatalogController())->softDeleteCategory((int) $id);
+});
+
+// Corbeille et suppression définitive réservées au rôle administrateur.
+Flight::route('GET /admin/catalogue/corbeille', function (): void {
+    AuthMiddleware::requireRole(['administrateur']);
+    (new CatalogController())->trash();
+});
+Flight::route('POST /admin/catalogue/produits/@id:[0-9]+/restaurer', function (string $id): void {
+    AuthMiddleware::requireRole(['administrateur']);
+    (new CatalogController())->restoreProduct((int) $id);
+});
+Flight::route('POST /admin/catalogue/produits/@id:[0-9]+/supprimer-definitivement', function (string $id): void {
+    AuthMiddleware::requireRole(['administrateur']);
+    (new CatalogController())->hardDeleteProduct((int) $id);
+});
+Flight::route('POST /admin/catalogue/categories/@id:[0-9]+/restaurer', function (string $id): void {
+    AuthMiddleware::requireRole(['administrateur']);
+    (new CatalogController())->restoreCategory((int) $id);
+});
+Flight::route('POST /admin/catalogue/categories/@id:[0-9]+/supprimer-definitivement', function (string $id): void {
+    AuthMiddleware::requireRole(['administrateur']);
+    (new CatalogController())->hardDeleteCategory((int) $id);
+});
 
 // Clients (Utilisateur et + ; suppression : Gestionnaire et +)
 Flight::route('GET /clients', function () {

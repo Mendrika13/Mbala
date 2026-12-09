@@ -1,0 +1,73 @@
+{% extends 'layout.twig' %}
+
+{% block title %}{{ is_edit ? 'Modifier le produit' : 'Nouveau produit' }} — MBALA{% endblock %}
+
+{% block content %}
+<div class="form-container">
+    <a href="/produits" class="back-link">← Retour au catalogue</a>
+    <div class="card mt-sm">
+        <h1>{{ is_edit ? 'Modifier le produit' : 'Créer un produit' }}</h1>
+
+        {% if categories is empty %}
+            <p class="alert alert-error mt-sm">Créez d'abord une catégorie avant d'ajouter un produit.</p>
+            <a href="/categories/creer" class="btn btn-primary">Créer une catégorie</a>
+        {% else %}
+            <form method="post" action="{{ is_edit ? '/produits/' ~ product.id ~ '/modifier' : '/produits/creer' }}" class="form-stack mt-md">
+                {{ csrf_field() }}
+
+                <div class="form-group">
+                    <label for="name">Nom du produit *</label>
+                    <input type="text" id="name" name="name" value="{{ product.name|default('')|e('html_attr') }}" required minlength="2" maxlength="150">
+                </div>
+
+                <div class="form-group">
+                    <label for="category_id">Catégorie *</label>
+                    <select id="category_id" name="category_id" required>
+                        <option value="">Choisir une catégorie</option>
+                        {% for category in categories %}
+                            <option value="{{ category.id }}" {{ product.category_id|default(0) == category.id ? 'selected' : '' }}>{{ category.name|e }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+
+                <div class="grid-2">
+                    <div class="form-group">
+                        <label for="sku">Référence SKU *</label>
+                        <input type="text" id="sku" name="sku" value="{{ product.sku|default('')|e('html_attr') }}" required minlength="2" maxlength="50">
+                    </div>
+                    <div class="form-group">
+                        <label for="price">Prix (Ar) *</label>
+                        <input type="number" id="price" name="price" value="{{ product.price|default('')|e('html_attr') }}" required min="0" step="0.01">
+                    </div>
+                </div>
+
+                <div class="grid-2">
+                    <div class="form-group">
+                        <label for="size">Taille *</label>
+                        <input type="text" id="size" name="size" value="{{ product.size|default('')|e('html_attr') }}" required maxlength="30">
+                    </div>
+                    <div class="form-group">
+                        <label for="color">Couleur *</label>
+                        <input type="text" id="color" name="color" value="{{ product.color|default('')|e('html_attr') }}" required maxlength="50">
+                    </div>
+                </div>
+
+                <div class="form-group">
+                    <label for="stock">Stock *</label>
+                    <input type="number" id="stock" name="stock" value="{{ product.stock|default(0)|e('html_attr') }}" required min="0" step="1">
+                </div>
+
+                <div class="form-group">
+                    <label for="description">Description</label>
+                    <textarea id="description" name="description" rows="4" maxlength="1000">{{ product.description|default('')|e }}</textarea>
+                </div>
+
+                <div class="actions-cell">
+                    <button type="submit" class="btn btn-primary">{{ is_edit ? 'Enregistrer les modifications' : 'Créer le produit' }}</button>
+                    <a href="/produits" class="btn btn-ghost">Annuler</a>
+                </div>
+            </form>
+        {% endif %}
+    </div>
+</div>
+{% endblock %}
