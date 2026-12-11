@@ -91,19 +91,22 @@ class AuthController
         $genericError = 'Identifiants incorrects ou compte temporairement indisponible.';
 
         if (!$user) {
+            (new AuditLog())->log(null, 'LOGIN_FAILED_UNKNOWN', 'users', null, 'Échec de connexion sur un identifiant inconnu.');
             Session::flash('error', $genericError);
             Flight::redirect('/connexion');
             return;
         }
 
         if ((int)$user['is_active'] !== 1) {
+            (new AuditLog())->log((int)$user['id'], 'LOGIN_BLOCKED_INACTIVE', 'users', (int)$user['id'], 'Connexion refusée : compte désactivé.');
             Session::flash('error', $genericError);
             Flight::redirect('/connexion');
             return;
         }
 
         if (!empty($user['locked_until']) && strtotime($user['locked_until']) > time()) {
-            Session::flash('error', 'Trop de tentatives échouées. Réessayez dans quelques minutes.');
+            (new AuditLog())->log((int)$user['id'], 'LOGIN_BLOCKED_LOCKED', 'users', (int)$user['id'], 'Connexion refusée : compte temporairement verrouillé.');
+            Session::flash('error', $genericError);
             Flight::redirect('/connexion');
             return;
         }

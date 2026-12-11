@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Controller\AuthController;
+use App\Controller\AdminController;
 use App\Controller\CatalogController;
 use App\Controller\CustomerController;
 use App\Controller\DashboardController;
@@ -120,6 +121,10 @@ Flight::route('POST /admin/catalogue/categories/@id:[0-9]+/restaurer', function 
 Flight::route('POST /admin/catalogue/categories/@id:[0-9]+/supprimer-definitivement', function (string $id): void {
     AuthMiddleware::requireRole(['administrateur']);
     (new CatalogController())->hardDeleteCategory((int) $id);
+});
+Flight::route('GET /admin/journal', function (): void {
+    AuthMiddleware::requireRole(['administrateur']);
+    (new AdminController())->auditLogs();
 });
 
 // Clients (Utilisateur et + ; suppression : Gestionnaire et +)
