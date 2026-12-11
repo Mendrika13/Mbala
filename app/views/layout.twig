@@ -21,6 +21,7 @@
                     <a href="/tableau-de-bord">Tableau de bord</a>
                     <a href="/profile">Mon profil</a>
                     {% if has_role(['administrateur']) %}
+                        <a href="/admin/journal">Journal des actions</a>
                         <a href="/admin/catalogue/corbeille">Corbeille catalogue</a>
                         <a href="/commandes/corbeille">Corbeille commandes</a>
                     {% endif %}

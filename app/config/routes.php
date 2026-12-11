@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Controller\AuthController;
+use App\Controller\AdminController;
 use App\Controller\CatalogController;
 use App\Controller\CustomerController;
 use App\Controller\DashboardController;
@@ -45,6 +46,8 @@ Flight::route('POST /connexion', [AuthController::class, 'login']);
 Flight::route('POST /deconnexion', [AuthController::class, 'logout']);
 Flight::route('GET /mot-de-passe-oublie', [AuthController::class, 'forgotPasswordForm']);
 Flight::route('POST /mot-de-passe-oublie', [AuthController::class, 'forgotPassword']);
+Flight::route('GET /mot-de-passe-reinitialiser', [AuthController::class, 'resetPasswordForm']);
+Flight::route('POST /mot-de-passe-reinitialiser', [AuthController::class, 'resetPassword']);
 
 Flight::route('GET /profile', [ProfileController::class, 'edit']);
 Flight::route('POST /profile', [ProfileController::class, 'update']);
@@ -118,6 +121,10 @@ Flight::route('POST /admin/catalogue/categories/@id:[0-9]+/restaurer', function 
 Flight::route('POST /admin/catalogue/categories/@id:[0-9]+/supprimer-definitivement', function (string $id): void {
     AuthMiddleware::requireRole(['administrateur']);
     (new CatalogController())->hardDeleteCategory((int) $id);
+});
+Flight::route('GET /admin/journal', function (): void {
+    AuthMiddleware::requireRole(['administrateur']);
+    (new AdminController())->auditLogs();
 });
 
 // Clients (Utilisateur et + ; suppression : Gestionnaire et +)

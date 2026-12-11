@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Unit;
 
 use App\Model\User;
+use App\Utils\PasswordResetMailer;
 use App\Utils\Session;
 use PDO;
 use PHPUnit\Framework\TestCase;
@@ -31,6 +32,14 @@ class UserProfileTest extends TestCase
                 reset_expires_at DATETIME NULL,
                 created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
                 updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+            )'
+        );
+        $this->db->exec(
+            'CREATE TABLE password_reset_requests (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                email_hash TEXT NOT NULL,
+                ip_hash TEXT NOT NULL,
+                requested_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
             )'
         );
 
@@ -84,6 +93,75 @@ class UserProfileTest extends TestCase
         $user = $this->users->findByEmailWithAuth('employee@example.test');
         self::assertNull($user['reset_token']);
         self::assertNull($user['reset_expires_at']);
+    }
+
+    public function testPasswordResetTokenIsHashedAndCanOnlyBeUsedOnce(): void
+    {
+        $userId = $this->createUser('Employé', 'employee@example.test');
+        $token = $this->users->createPasswordResetToken($userId);
+        $user = $this->users->findByEmailWithAuth('employee@example.test');
+
+        self::assertNotSame($token, $user['reset_token']);
+        self::assertSame(hash('sha256', $token), $user['reset_token']);
+        self::assertTrue($this->users->isPasswordResetTokenValid($token));
+        self::assertTrue($this->users->resetPasswordWithToken($token, 'NewPassword123'));
+        self::assertFalse($this->users->isPasswordResetTokenValid($token));
+        self::assertFalse($this->users->resetPasswordWithToken($token, 'AnotherPassword123'));
+
+        $updated = $this->users->findByEmailWithAuth('employee@example.test');
+        self::assertTrue(password_verify('NewPassword123', $updated['password_hash']));
+        self::assertNull($updated['reset_token']);
+        self::assertNull($updated['reset_expires_at']);
+    }
+
+    public function testExpiredPasswordResetTokenIsRejected(): void
+    {
+        $userId = $this->createUser('Employé', 'employee@example.test');
+        $token = $this->users->createPasswordResetToken($userId);
+        $this->db->prepare('UPDATE users SET reset_expires_at = ? WHERE id = ?')
+            ->execute(['2000-01-01 00:00:00', $userId]);
+
+        self::assertFalse($this->users->isPasswordResetTokenValid($token));
+        self::assertFalse($this->users->resetPasswordWithToken($token, 'NewPassword123'));
+    }
+
+    public function testPasswordResetRequestsAreLimitedByEmailAndIp(): void
+    {
+        for ($i = 0; $i < 3; $i++) {
+            $this->users->recordPasswordResetRequest('employee@example.test', '127.0.0.1');
+        }
+
+        self::assertTrue($this->users->isPasswordResetRateLimited('employee@example.test', '127.0.0.1'));
+        self::assertFalse($this->users->isPasswordResetRateLimited('other@example.test', '127.0.0.2'));
+
+        for ($i = 0; $i < 10; $i++) {
+            $this->users->recordPasswordResetRequest('person' . $i . '@example.test', '127.0.0.3');
+        }
+        self::assertTrue($this->users->isPasswordResetRateLimited('another@example.test', '127.0.0.3'));
+    }
+
+    public function testPasswordResetMailerWritesLinkToPrivateDevelopmentFile(): void
+    {
+        $directory = sys_get_temp_dir() . '/mbala_reset_mail_' . bin2hex(random_bytes(6));
+        $filePath = $directory . '/password-reset-links.log';
+        $token = str_repeat('a', 64);
+
+        try {
+            self::assertTrue((new PasswordResetMailer($filePath))->sendLink('employee@example.test', $token));
+            $contents = file_get_contents($filePath);
+
+            self::assertIsString($contents);
+            self::assertStringContainsString('employee@example.test', $contents);
+            self::assertStringContainsString('/mot-de-passe-reinitialiser?token=' . $token, $contents);
+            self::assertSame(0600, fileperms($filePath) & 0777);
+        } finally {
+            if (is_file($filePath)) {
+                unlink($filePath);
+            }
+            if (is_dir($directory)) {
+                rmdir($directory);
+            }
+        }
     }
 
     public function testProfileSessionSyncPreservesAuthenticationAndRole(): void

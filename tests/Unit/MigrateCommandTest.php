@@ -154,6 +154,32 @@ class MigrateCommandTest extends TestCase
         $this->assertStringContainsString('🚀', $statements[1]);
     }
 
+    public function testPasswordResetMigrationRedactsLegacyTokensAndCreatesLimiterTable(): void
+    {
+        $db = new \PDO('sqlite::memory:');
+        $db->setAttribute(\PDO::ATTR_ERRMODE, \PDO::ERRMODE_EXCEPTION);
+        $db->exec('CREATE TABLE users (id INTEGER PRIMARY KEY, reset_token TEXT, reset_expires_at DATETIME)');
+        $db->exec('CREATE TABLE audit_logs (action TEXT, details TEXT)');
+        $db->exec("INSERT INTO users (id, reset_token, reset_expires_at) VALUES (1, 'raw-token', '2099-01-01 00:00:00')");
+        $db->exec("INSERT INTO audit_logs (action, details) VALUES ('PASSWORD_RESET_REQUEST', 'Jeton généré : raw-token')");
+
+        $migrationPath = dirname(__DIR__, 2) . '/migrations/003_password_reset_security.sql';
+        $migration = file_get_contents($migrationPath);
+        self::assertIsString($migration);
+        foreach (explode(';', $migration) as $statement) {
+            if (trim($statement) !== '') {
+                $db->exec($statement);
+            }
+        }
+
+        self::assertNull($db->query('SELECT reset_token FROM users WHERE id = 1')->fetchColumn());
+        self::assertSame(
+            'Demande de réinitialisation enregistrée.',
+            $db->query("SELECT details FROM audit_logs WHERE action = 'PASSWORD_RESET_REQUEST'")->fetchColumn()
+        );
+        self::assertNotFalse($db->query("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'password_reset_requests'")->fetchColumn());
+    }
+
     /**
      * @return array<int,string>
      */

@@ -1,0 +1,74 @@
+{% extends 'layout.twig' %}
+
+{% block title %}Journal des actions — MBALA{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <h1>Journal des actions ({{ pagination.total }})</h1>
+        <p class="muted">Événements de sécurité et opérations sensibles.</p>
+    </div>
+</div>
+
+<form method="get" action="/admin/journal" class="filter-bar card">
+    <label>Action
+        <select name="action">
+            <option value="">Toutes les actions</option>
+            {% for action in actions %}
+                <option value="{{ action }}" {{ filters.action == action ? 'selected' : '' }}>{{ action }}</option>
+            {% endfor %}
+        </select>
+    </label>
+    <label>Utilisateur
+        <select name="user_id">
+            <option value="">Tous les utilisateurs</option>
+            <option value="unknown" {{ filters.user_id == 'unknown' ? 'selected' : '' }}>Inconnu ou système</option>
+            {% for user in users %}
+                <option value="{{ user.id }}" {{ filters.user_id == user.id ? 'selected' : '' }}>{{ user.full_name }}</option>
+            {% endfor %}
+        </select>
+    </label>
+    <label class="filter-date">Du <input type="date" name="date_from" value="{{ filters.date_from }}"></label>
+    <label class="filter-date">Au <input type="date" name="date_to" value="{{ filters.date_to }}"></label>
+    <button type="submit" class="btn btn-secondary">Filtrer</button>
+    {% if has_filters %}<a href="/admin/journal" class="btn btn-ghost">Réinitialiser</a>{% endif %}
+</form>
+
+{% if pagination.items is empty %}
+    <div class="empty-state card">
+        <h3>{{ has_filters ? 'Aucun résultat' : 'Aucune action enregistrée' }}</h3>
+        <p class="muted">{{ has_filters ? 'Aucun événement ne correspond à ces filtres.' : 'Les événements sensibles apparaîtront ici.' }}</p>
+    </div>
+{% else %}
+    <div class="table-wrap card">
+        <table>
+            <thead>
+                <tr>
+                    <th>Date</th>
+                    <th>Utilisateur</th>
+                    <th>Action</th>
+                    <th>Cible</th>
+                    <th>Détails</th>
+                    <th>Adresse IP</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for event in pagination.items %}
+                <tr>
+                    <td>{{ event.created_at }}</td>
+                    <td>{{ event.user_name|default('Inconnu / système') }}</td>
+                    <td>{{ event.action }}</td>
+                    <td>{% if event.entity_type %}{{ event.entity_type }}{% if event.entity_id %} #{{ event.entity_id }}{% endif %}{% else %}Aucune cible connue{% endif %}</td>
+                    <td>{{ event.details|default('Aucun détail') }}</td>
+                    <td>{{ event.ip_address|default('Non disponible') }}</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% include 'partials/pagination.twig' with {
+        pagination: pagination,
+        base_url: '/admin/journal?' ~ base_query
+    } %}
+{% endif %}
+{% endblock %}

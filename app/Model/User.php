@@ -118,10 +118,87 @@ class User extends BaseModel
 
     public function createPasswordResetToken(int $userId): string
     {
-        $token = bin2hex(random_bytes(24));
-        $expires = date('Y-m-d H:i:s', strtotime('+1 hour'));
+        $token = bin2hex(random_bytes(32));
+        $tokenHash = hash('sha256', $token);
+        $expires = gmdate('Y-m-d H:i:s', time() + 3600);
         $stmt = $this->db->prepare('UPDATE users SET reset_token = ?, reset_expires_at = ? WHERE id = ?');
-        $stmt->execute([$token, $expires, $userId]);
+        $stmt->execute([$tokenHash, $expires, $userId]);
         return $token;
+    }
+
+    public function isPasswordResetTokenValid(string $token): bool
+    {
+        if (!preg_match('/\A[a-f0-9]{64}\z/i', $token)) {
+            return false;
+        }
+
+        $tokenHash = hash('sha256', $token);
+        $stmt = $this->db->prepare(
+            'SELECT reset_token FROM users WHERE reset_token = ? AND reset_expires_at > CURRENT_TIMESTAMP'
+        );
+        $stmt->execute([$tokenHash]);
+        $storedHash = $stmt->fetchColumn();
+
+        return is_string($storedHash) && hash_equals($storedHash, $tokenHash);
+    }
+
+    public function resetPasswordWithToken(string $token, string $newPlainPassword): bool
+    {
+        if (!preg_match('/\A[a-f0-9]{64}\z/i', $token)) {
+            return false;
+        }
+
+        $tokenHash = hash('sha256', $token);
+        $passwordHash = password_hash($newPlainPassword, PASSWORD_DEFAULT);
+        $stmt = $this->db->prepare(
+            'UPDATE users
+             SET password_hash = ?, reset_token = NULL, reset_expires_at = NULL, updated_at = CURRENT_TIMESTAMP
+             WHERE reset_token = ? AND reset_expires_at > CURRENT_TIMESTAMP'
+        );
+        $stmt->execute([$passwordHash, $tokenHash]);
+
+        return $stmt->rowCount() === 1;
+    }
+
+    public function clearPasswordResetToken(int $userId): void
+    {
+        $stmt = $this->db->prepare('UPDATE users SET reset_token = NULL, reset_expires_at = NULL WHERE id = ?');
+        $stmt->execute([$userId]);
+    }
+
+    public function isPasswordResetRateLimited(string $email, string $ipAddress): bool
+    {
+        $windowStart = gmdate('Y-m-d H:i:s', time() - 900);
+        $emailHash = hash('sha256', mb_strtolower(trim($email)));
+        $ipHash = hash('sha256', $ipAddress);
+
+        $emailStmt = $this->db->prepare(
+            'SELECT COUNT(*) FROM password_reset_requests WHERE email_hash = ? AND requested_at >= ?'
+        );
+        $emailStmt->execute([$emailHash, $windowStart]);
+        if ((int)$emailStmt->fetchColumn() >= 3) {
+            return true;
+        }
+
+        $ipStmt = $this->db->prepare(
+            'SELECT COUNT(*) FROM password_reset_requests WHERE ip_hash = ? AND requested_at >= ?'
+        );
+        $ipStmt->execute([$ipHash, $windowStart]);
+
+        return (int)$ipStmt->fetchColumn() >= 10;
+    }
+
+    public function recordPasswordResetRequest(string $email, string $ipAddress): void
+    {
+        $dayStart = gmdate('Y-m-d H:i:s', time() - 86400);
+        $this->db->prepare('DELETE FROM password_reset_requests WHERE requested_at < ?')->execute([$dayStart]);
+
+        $stmt = $this->db->prepare(
+            'INSERT INTO password_reset_requests (email_hash, ip_hash, requested_at) VALUES (?, ?, CURRENT_TIMESTAMP)'
+        );
+        $stmt->execute([
+            hash('sha256', mb_strtolower(trim($email))),
+            hash('sha256', $ipAddress),
+        ]);
     }
 }
