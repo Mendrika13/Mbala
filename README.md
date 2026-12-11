@@ -109,6 +109,39 @@ Pour arrêter le serveur, utiliser `Ctrl + C` dans le terminal.
 
 Ces comptes sont créés lors de l'initialisation de la base de données.
 
+## 6.1 Commandes et tableau de bord
+
+La gestion des commandes permet de créer, modifier, annuler, archiver et restaurer une commande. Les administrateurs peuvent aussi supprimer définitivement une commande déjà archivée. Les commandes annulées sont les seules qui peuvent être archivées ; leur historique est conservé sans modifier le stock.
+
+Routes principales :
+
+- `/commandes` : liste des commandes avec recherche, filtres, synthèse et pagination.
+- `/commandes/creer` : création d'une commande.
+- `/commandes/corbeille` : corbeille des commandes, réservée à l'administrateur.
+- `/tableau-de-bord` : indicateurs et graphique quotidien de chiffre d'affaires.
+
+Rôles :
+
+- **Utilisateur** : voit uniquement ses commandes et peut créer ou modifier ses commandes en attente.
+- **Gestionnaire** : voit toutes les commandes, peut changer les statuts, annuler et archiver.
+- **Administrateur** : dispose des droits du gestionnaire et peut restaurer ou supprimer définitivement depuis la corbeille.
+
+Comptes de démonstration :
+
+| Rôle | Adresse e-mail | Mot de passe |
+|---|---|---|
+| Administrateur | admin@mbala.mg | Admin123! |
+| Gestionnaire | gestion@mbala.mg | Gestion123! |
+| Utilisateur | employe@mbala.mg | Employe123! |
+
+Pour recréer entièrement la base SQLite avec les données de démonstration :
+
+```powershell
+php database/init.php
+```
+
+La date et l'heure des commandes sont enregistrées en UTC dans SQLite. La découpe par jour utilise cette heure UTC ; elle peut donc être décalée de trois heures par rapport à l'heure locale de Madagascar.
+
 ## 7. Exécution des tests
 
 Pour exécuter les tests automatisés avec PHPUnit :

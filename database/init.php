@@ -23,6 +23,10 @@ $pdo->exec($schemaSql);
 $categoryMigration = file_get_contents($root . '/migrations/002_category_updated_at.sql');
 $pdo->exec($categoryMigration);
 
+$emailVerificationMigration = $root . '/migrations/003_email_verification.php';
+require_once $emailVerificationMigration;
+applyEmailVerificationMigration($pdo);
+
 $pdo->exec(
     'CREATE TABLE IF NOT EXISTS _migrations (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -31,7 +35,7 @@ $pdo->exec(
     )'
 );
 $migrationStmt = $pdo->prepare('INSERT INTO _migrations (name, applied_at) VALUES (?, ?)');
-foreach (['001_schema.sql', '002_category_updated_at.sql'] as $migrationName) {
+foreach (['001_schema.sql', '002_category_updated_at.sql', '003_email_verification.php'] as $migrationName) {
     $migrationStmt->execute([$migrationName, date('c')]);
 }
 
