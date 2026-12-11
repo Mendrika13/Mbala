@@ -1,0 +1,92 @@
+{% extends 'layout.twig' %}
+
+{% block title %}Tableau de bord — MBALA{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <h1>Tableau de bord</h1>
+        <p class="muted">Vue d’ensemble des commandes pour la période choisie.</p>
+    </div>
+</div>
+
+<form method="get" action="/tableau-de-bord" class="filter-bar card" id="dashboard-period-form">
+    <label for="period">Période</label>
+    <select id="period" name="period">
+        <option value="today" {{ period == 'today' ? 'selected' : '' }}>Aujourd’hui</option>
+        <option value="7_days" {{ period == '7_days' ? 'selected' : '' }}>7 jours</option>
+        <option value="30_days" {{ period == '30_days' ? 'selected' : '' }}>30 jours</option>
+        <option value="this_month" {{ period == 'this_month' ? 'selected' : '' }}>Ce mois</option>
+        <option value="custom" {{ period == 'custom' ? 'selected' : '' }}>Personnalisée</option>
+    </select>
+    <label class="filter-date">Du <input type="date" name="date_from" value="{{ date_from }}"></label>
+    <label class="filter-date">Au <input type="date" name="date_to" value="{{ date_to }}"></label>
+    <button type="submit" class="btn btn-secondary">Afficher</button>
+</form>
+
+{% if period_error %}
+    <div class="alert alert-error" role="alert">Erreur : {{ period_error }}</div>
+{% endif %}
+
+<div class="grid-3">
+    <article class="card kpi-card">
+        <span class="kpi-label">Commandes du jour</span>
+        <strong class="kpi-value">{{ summary.today_count }}</strong>
+        <a href="/commandes?{{ today_query }}" class="link-bold">Voir la liste</a>
+    </article>
+    <article class="card kpi-card">
+        <span class="kpi-label">Chiffre d’affaires de la période</span>
+        <strong class="kpi-value">{{ format_ar(summary.revenue) }}</strong>
+        <a href="/commandes?{{ list_query }}" class="link-bold">Voir la liste</a>
+    </article>
+    <article class="card kpi-card">
+        <span class="kpi-label">Commandes en attente</span>
+        <strong class="kpi-value">{{ summary.pending_count }}</strong>
+        <a href="/commandes?{{ pending_query }}" class="link-bold">Voir la liste</a>
+    </article>
+    <article class="card kpi-card">
+        <span class="kpi-label">Commandes de la période</span>
+        <strong class="kpi-value">{{ summary.orders_count }}</strong>
+        <a href="/commandes?{{ list_query }}" class="link-bold">Voir la liste</a>
+    </article>
+</div>
+
+<section class="card mt-lg" aria-labelledby="chart-title">
+    <h2 id="chart-title">Évolution du chiffre d’affaires par jour</h2>
+    <p class="muted">Période du {{ date_from }} au {{ date_to }}.</p>
+    <div class="chart-wrap mt-md">
+        <svg viewBox="0 0 {{ chart.width }} {{ chart.height }}" role="img"
+             aria-labelledby="chart-svg-title chart-svg-desc">
+            <title id="chart-svg-title">Chiffre d’affaires quotidien</title>
+            <desc id="chart-svg-desc">Barres du chiffre d’affaires hors commandes annulées pour chaque jour de la période. Les jours sans commande valent zéro.</desc>
+            {% for tick in chart.ticks %}
+                {% set y = chart.top + (chart.plot_height * (1 - tick)) %}
+                <line x1="{{ chart.left }}" y1="{{ y }}" x2="{{ chart.width - 18 }}" y2="{{ y }}" class="chart-grid"></line>
+                <text x="{{ chart.left - 8 }}" y="{{ y + 4 }}" text-anchor="end" class="chart-label">{{ format_ar(chart.max * tick) }}</text>
+            {% endfor %}
+            {% for point in chart.points %}
+                <rect x="{{ point.x }}" y="{{ point.y }}" width="{{ point.width }}" height="{{ point.height }}" class="chart-bar">
+                    <title>{{ point.date }} : {{ format_ar(point.revenue) }}</title>
+                </rect>
+                {% if point.show_label %}
+                    <text x="{{ point.x + (point.width / 2) }}" y="{{ chart.height - 18 }}" text-anchor="middle" class="chart-label">{{ point.date|slice(5, 5) }}</text>
+                {% endif %}
+            {% endfor %}
+        </svg>
+    </div>
+
+    <details class="mt-md">
+        <summary>Voir les données du graphique</summary>
+        <div class="table-wrap mt-sm">
+            <table>
+                <thead><tr><th>Date</th><th>Chiffre d’affaires hors annulées</th></tr></thead>
+                <tbody>
+                    {% for point in chart.points %}
+                        <tr><td>{{ point.date }}</td><td>{{ format_ar(point.revenue) }}</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </details>
+</section>
+{% endblock %}

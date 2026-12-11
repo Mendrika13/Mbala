@@ -100,4 +100,51 @@ class Session
         unset($_SESSION['old_input']);
         return $old;
     }
+
+    public static function setFieldErrors(array $errors): void
+    {
+        $_SESSION['field_errors'] = $errors;
+    }
+
+    public static function getFieldErrors(): array
+    {
+        $errors = $_SESSION['field_errors'] ?? [];
+        unset($_SESSION['field_errors']);
+        return $errors;
+    }
+
+    public static function getOrCreateFormToken(string $key): string
+    {
+        $stored = $_SESSION['form_tokens'][$key] ?? null;
+        if (is_array($stored) && isset($stored['token']) && !isset($stored['result_id'])) {
+            return (string)$stored['token'];
+        }
+
+        $token = bin2hex(random_bytes(32));
+        $_SESSION['form_tokens'][$key] = ['token' => $token];
+        return $token;
+    }
+
+    public static function isFormTokenValid(string $key, string $submitted): bool
+    {
+        $stored = $_SESSION['form_tokens'][$key]['token'] ?? '';
+        return is_string($stored) && $stored !== '' && hash_equals($stored, $submitted);
+    }
+
+    public static function rememberFormTokenResult(string $key, string $token, int $resultId): void
+    {
+        if (!self::isFormTokenValid($key, $token)) {
+            return;
+        }
+        $_SESSION['form_tokens'][$key]['result_id'] = $resultId;
+    }
+
+    public static function getFormTokenResult(string $key, string $token): ?int
+    {
+        if (!self::isFormTokenValid($key, $token)) {
+            return null;
+        }
+        $resultId = $_SESSION['form_tokens'][$key]['result_id'] ?? null;
+        return is_int($resultId) ? $resultId : null;
+    }
 }

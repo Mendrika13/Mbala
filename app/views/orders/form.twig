@@ -8,8 +8,11 @@
     <div class="card mt-sm">
         <h1>{{ is_edit ? 'Modifier la commande ' ~ order.reference : 'Nouvelle commande' }}</h1>
 
-        <form method="post" action="{{ is_edit ? '/commandes/' ~ order.id ~ '/modifier' : '/commandes/creer' }}" class="form-stack mt-md" id="order-form">
+        <form method="post" action="{{ is_edit ? '/commandes/' ~ order.id ~ '/modifier' : '/commandes/creer' }}" class="form-stack mt-md" id="order-form" data-loading-form>
             {{ csrf_field() }}
+            {% if not is_edit %}
+                <input type="hidden" name="submission_token" value="{{ submission_token }}">
+            {% endif %}
 
             {% if is_edit %}
                 <div class="form-group">
@@ -19,12 +22,15 @@
             {% else %}
                 <div class="form-group">
                     <label for="customer_id">Client *</label>
-                    <select id="customer_id" name="customer_id" required>
+                    <select id="customer_id" name="customer_id" required
+                            aria-describedby="customer-id-error"
+                            aria-invalid="{{ field_errors.customer_id ? 'true' : 'false' }}">
                         <option value="">— Choisir un client —</option>
                         {% for c in customers %}
                             <option value="{{ c.id }}" {{ c.id == selected_customer ? 'selected' : '' }}>{{ c.full_name }} ({{ c.phone }})</option>
                         {% endfor %}
                     </select>
+                    <small id="customer-id-error" class="field-error">{% if field_errors.customer_id %}Erreur : {{ field_errors.customer_id }}{% endif %}</small>
                 </div>
             {% endif %}
 
@@ -35,9 +41,15 @@
                         index: loop.index0,
                         products: products,
                         product_id: line.product_id|default(''),
-                        quantity: line.quantity|default(1)
+                        quantity: line.quantity|default(1),
+                        stock: line.stock|default(''),
+                        error_product: field_errors['lines.' ~ loop.index0 ~ '.product_id']|default(''),
+                        error_quantity: field_errors['lines.' ~ loop.index0 ~ '.quantity']|default('')
                     } %}
                 {% endfor %}
+                {% if field_errors.lines %}
+                    <p class="field-error" role="alert">Erreur : {{ field_errors.lines }}</p>
+                {% endif %}
             </div>
 
             <div>
@@ -49,7 +61,10 @@
 
             <div class="form-group">
                 <label for="notes">Notes</label>
-                <textarea id="notes" name="notes" rows="3">{{ notes }}</textarea>
+                <textarea id="notes" name="notes" rows="3" maxlength="500"
+                          aria-describedby="notes-error"
+                          aria-invalid="{{ field_errors.notes ? 'true' : 'false' }}">{{ notes }}</textarea>
+                <small id="notes-error" class="field-error">{% if field_errors.notes %}Erreur : {{ field_errors.notes }}{% endif %}</small>
             </div>
 
             <div class="actions-cell">
@@ -66,7 +81,8 @@
         index: '__INDEX__',
         products: products,
         product_id: '',
-        quantity: 1
+        quantity: 1,
+        stock: ''
     } %}
 </template>
 
@@ -89,9 +105,17 @@
         totalEl.textContent = total.toLocaleString('fr-FR') + ' Ar';
     }
 
+    function updateQuantityMax(row) {
+        var select = row.querySelector('.line-product');
+        var quantity = row.querySelector('.line-qty');
+        var option = select.options[select.selectedIndex];
+        quantity.max = option && option.dataset.stock ? option.dataset.stock : '';
+    }
+
     document.getElementById('add-line').addEventListener('click', function () {
         container.insertAdjacentHTML('beforeend', template.innerHTML.replace(/__INDEX__/g, nextIndex));
         nextIndex++;
+        updateQuantityMax(container.lastElementChild);
         updateTotal();
     });
 
@@ -107,7 +131,13 @@
     });
 
     container.addEventListener('input', updateTotal);
-    container.addEventListener('change', updateTotal);
+    container.addEventListener('change', function (event) {
+        if (event.target.classList.contains('line-product')) {
+            updateQuantityMax(event.target.closest('[data-line]'));
+        }
+        updateTotal();
+    });
+    container.querySelectorAll('[data-line]').forEach(updateQuantityMax);
     updateTotal();
 })();
 </script>

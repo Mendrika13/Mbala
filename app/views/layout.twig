@@ -18,9 +18,11 @@
                 <a href="/produits">Produits</a>
                 <a href="/categories">Catégories</a>
                 {% if current_user() %}
+                    <a href="/tableau-de-bord">Tableau de bord</a>
                     <a href="/profile">Mon profil</a>
                     {% if has_role(['administrateur']) %}
-                        <a href="/admin/catalogue/corbeille">Corbeille</a>
+                        <a href="/admin/catalogue/corbeille">Corbeille catalogue</a>
+                        <a href="/commandes/corbeille">Corbeille commandes</a>
                     {% endif %}
                     <a href="/clients">Clients</a>
                     <a href="/commandes">Commandes</a>
@@ -43,5 +45,19 @@
         {% block content %}{% endblock %}
     </main>
     {% block scripts %}{% endblock %}
+    <script nonce="{{ csp_nonce }}">
+    (function () {
+        document.querySelectorAll('form[data-loading-form]').forEach(function (form) {
+            form.addEventListener('submit', function () {
+                var button = form.querySelector('button[type="submit"]');
+                if (!button || button.disabled) {
+                    return;
+                }
+                button.disabled = true;
+                button.textContent = 'Enregistrement...';
+            });
+        });
+    })();
+    </script>
 </body>
 </html>

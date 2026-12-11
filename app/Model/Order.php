@@ -43,31 +43,7 @@ class Order extends BaseModel
         $dir = strtoupper($dir) === 'DESC' ? 'DESC' : 'ASC';
         $offset = ($page - 1) * $perPage;
 
-        $conditions = ['o.deleted_at IS NULL'];
-        $params = [];
-
-        if ($onlyUserId !== null) {
-            $conditions[] = 'o.user_id = :uid';
-            $params[':uid'] = $onlyUserId;
-        }
-        if ($search !== '') {
-            $conditions[] = '(o.reference LIKE :q OR c.full_name LIKE :q OR c.phone LIKE :q)';
-            $params[':q'] = '%' . $search . '%';
-        }
-        if ($status !== '' && array_key_exists($status, self::STATUSES)) {
-            $conditions[] = 'o.status = :status';
-            $params[':status'] = $status;
-        }
-        if ($dateFrom !== '') {
-            $conditions[] = 'o.created_at >= :date_from';
-            $params[':date_from'] = $dateFrom . ' 00:00:00';
-        }
-        if ($dateTo !== '') {
-            $conditions[] = 'o.created_at <= :date_to';
-            $params[':date_to'] = $dateTo . ' 23:59:59';
-        }
-
-        $where = 'WHERE ' . implode(' AND ', $conditions);
+        [$where, $params] = $this->buildWhere($onlyUserId, $search, $status, $dateFrom, $dateTo);
 
         $countStmt = $this->db->prepare(
             "SELECT COUNT(*) FROM orders o JOIN customers c ON c.id = o.customer_id {$where}"
@@ -126,6 +102,37 @@ class Order extends BaseModel
         return $order;
     }
 
+    public function findDeletedById(int $id): ?array
+    {
+        $stmt = $this->db->prepare(
+            'SELECT o.*, c.full_name AS customer_name, c.phone AS customer_phone
+             FROM orders o
+             JOIN customers c ON c.id = o.customer_id
+             WHERE o.id = ? AND o.deleted_at IS NOT NULL'
+        );
+        $stmt->execute([$id]);
+        $order = $stmt->fetch();
+        if (!$order) {
+            return null;
+        }
+
+        $itemsStmt = $this->db->prepare('SELECT * FROM order_items WHERE order_id = ? ORDER BY id ASC');
+        $itemsStmt->execute([$id]);
+        $order['items'] = $itemsStmt->fetchAll();
+        return $order;
+    }
+
+    public function listDeleted(): array
+    {
+        return $this->db->query(
+            'SELECT o.*, c.full_name AS customer_name
+             FROM orders o
+             JOIN customers c ON c.id = o.customer_id
+             WHERE o.deleted_at IS NOT NULL
+             ORDER BY o.deleted_at DESC, o.id DESC'
+        )->fetchAll();
+    }
+
     public function findByCustomerId(int $customerId): array
     {
         $stmt = $this->db->prepare(
@@ -139,6 +146,58 @@ class Order extends BaseModel
         return $stmt->fetchAll();
     }
 
+    public function summary(
+        ?int $onlyUserId,
+        string $search = '',
+        string $status = '',
+        string $dateFrom = '',
+        string $dateTo = ''
+    ): array
+    {
+        [$where, $params] = $this->buildWhere($onlyUserId, $search, $status, $dateFrom, $dateTo);
+        $today = gmdate('Y-m-d');
+        $params[':today_from'] = $today . ' 00:00:00';
+        $params[':today_to'] = $today . ' 23:59:59';
+
+        $stmt = $this->db->prepare(
+            "SELECT
+                COUNT(*) AS orders_count,
+                SUM(CASE WHEN o.status = 'en_attente' THEN 1 ELSE 0 END) AS pending_count,
+                SUM(CASE WHEN o.status <> 'annulee' THEN o.total_amount ELSE 0 END) AS revenue,
+                SUM(CASE WHEN o.created_at >= :today_from AND o.created_at <= :today_to THEN 1 ELSE 0 END) AS today_count
+             FROM orders o
+             JOIN customers c ON c.id = o.customer_id
+             {$where}"
+        );
+        $this->bindParams($stmt, $params);
+        $stmt->execute();
+
+        $row = $stmt->fetch();
+        return [
+            'today_count' => (int)$row['today_count'],
+            'revenue' => (float)$row['revenue'],
+            'pending_count' => (int)$row['pending_count'],
+            'orders_count' => (int)$row['orders_count'],
+        ];
+    }
+
+    public function revenueByDay(?int $onlyUserId, string $dateFrom, string $dateTo): array
+    {
+        [$where, $params] = $this->buildWhere($onlyUserId, '', '', $dateFrom, $dateTo);
+        $stmt = $this->db->prepare(
+            "SELECT date(o.created_at) AS day,
+                    SUM(CASE WHEN o.status <> 'annulee' THEN o.total_amount ELSE 0 END) AS revenue
+             FROM orders o
+             JOIN customers c ON c.id = o.customer_id
+             {$where}
+             GROUP BY date(o.created_at)
+             ORDER BY day ASC"
+        );
+        $this->bindParams($stmt, $params);
+        $stmt->execute();
+        return $stmt->fetchAll();
+    }
+
          /**
      * Produits proposables dans le formulaire de commande.
      * $keepQty : [product_id => quantité] des lignes déjà dans la commande modifiée.
@@ -147,7 +206,7 @@ class Order extends BaseModel
     public function availableProducts(array $keepQty = []): array
     {
         $ids = array_map('intval', array_keys($keepQty));
-        $sql = 'SELECT id, name, size, color, price, stock
+        $sql = 'SELECT id, name, size, color, price, stock, is_archived, deleted_at
                 FROM products
                 WHERE (is_archived = 0 AND deleted_at IS NULL AND stock > 0)';
         if ($ids !== []) {
@@ -449,6 +508,91 @@ class Order extends BaseModel
                 $this->db->exec('ROLLBACK');
             }
             throw $e;
+        }
+    }
+
+    public function softDelete(int $orderId): void
+    {
+        $stmt = $this->db->prepare(
+            'UPDATE orders
+             SET deleted_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
+             WHERE id = ? AND deleted_at IS NULL AND status = ?'
+        );
+        $stmt->execute([$orderId, 'annulee']);
+        if ($stmt->rowCount() !== 1) {
+            throw new DomainException('Seule une commande annulée peut être supprimée.');
+        }
+    }
+
+    public function restore(int $orderId): void
+    {
+        $stmt = $this->db->prepare(
+            'UPDATE orders
+             SET deleted_at = NULL, updated_at = CURRENT_TIMESTAMP
+             WHERE id = ? AND deleted_at IS NOT NULL'
+        );
+        $stmt->execute([$orderId]);
+        if ($stmt->rowCount() !== 1) {
+            throw new DomainException('Cette commande ne peut pas être restaurée.');
+        }
+    }
+
+    public function hardDelete(int $orderId): void
+    {
+        $this->db->exec('BEGIN IMMEDIATE');
+        try {
+            $stmt = $this->db->prepare('DELETE FROM orders WHERE id = ? AND deleted_at IS NOT NULL');
+            $stmt->execute([$orderId]);
+            if ($stmt->rowCount() !== 1) {
+                throw new DomainException('Seule une commande déjà supprimée peut être supprimée définitivement.');
+            }
+            $this->db->exec('COMMIT');
+        } catch (Throwable $e) {
+            if ($this->db->inTransaction()) {
+                $this->db->exec('ROLLBACK');
+            }
+            throw $e;
+        }
+    }
+
+    private function buildWhere(
+        ?int $onlyUserId,
+        string $search,
+        string $status,
+        string $dateFrom,
+        string $dateTo
+    ): array {
+        $conditions = ['o.deleted_at IS NULL'];
+        $params = [];
+
+        if ($onlyUserId !== null) {
+            $conditions[] = 'o.user_id = :uid';
+            $params[':uid'] = $onlyUserId;
+        }
+        if ($search !== '') {
+            $conditions[] = '(o.reference LIKE :q OR c.full_name LIKE :q OR c.phone LIKE :q)';
+            $params[':q'] = '%' . $search . '%';
+        }
+        if ($status !== '' && array_key_exists($status, self::STATUSES)) {
+            $conditions[] = 'o.status = :status';
+            $params[':status'] = $status;
+        }
+        if ($dateFrom !== '') {
+            $conditions[] = 'o.created_at >= :date_from';
+            $params[':date_from'] = $dateFrom . ' 00:00:00';
+        }
+        if ($dateTo !== '') {
+            $conditions[] = 'o.created_at <= :date_to';
+            $params[':date_to'] = $dateTo . ' 23:59:59';
+        }
+
+        return ['WHERE ' . implode(' AND ', $conditions), $params];
+    }
+
+    private function bindParams(\PDOStatement $stmt, array $params): void
+    {
+        foreach ($params as $key => $value) {
+            $stmt->bindValue($key, $value, is_int($value) ? PDO::PARAM_INT : PDO::PARAM_STR);
         }
     }
 }

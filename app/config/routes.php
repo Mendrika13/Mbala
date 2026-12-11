@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Controller\AuthController;
 use App\Controller\CatalogController;
 use App\Controller\CustomerController;
+use App\Controller\DashboardController;
 use App\Controller\ProfileController;
 use App\Middleware\AuthMiddleware;
 use App\Middleware\CsrfMiddleware;
@@ -20,6 +21,10 @@ Flight::before('start', function (): void {
 
 // Routes publiques
 Flight::route('GET /', function (): void {
+    if (Session::user()) {
+        Flight::redirect('/tableau-de-bord');
+        return;
+    }
     Flight::renderView('welcome.twig', [
         'message' => Session::user()
             ? 'Bienvenue dans votre espace Mbala.'
@@ -27,6 +32,11 @@ Flight::route('GET /', function (): void {
         'env' => $_ENV['APP_ENV'] ?? 'production',
         'debug' => filter_var($_ENV['APP_DEBUG'] ?? 'false', FILTER_VALIDATE_BOOLEAN),
     ]);
+});
+
+Flight::route('GET /tableau-de-bord', function (): void {
+    AuthMiddleware::requireRole(['utilisateur', 'gestionnaire', 'administrateur']);
+    (new DashboardController())->index();
 });
 Flight::route('GET /inscription', [AuthController::class, 'registerForm']);
 Flight::route('POST /inscription', [AuthController::class, 'register']);
@@ -140,6 +150,18 @@ Flight::route('POST /clients/@id:[0-9]+/supprimer', function (string $id) {
     (new CustomerController())->delete((int)$id);
 });
 // Commandes (Utilisateur et + ; un utilisateur ne voit que les siennes)
+Flight::route('GET /commandes/corbeille', function () {
+    AuthMiddleware::requireRole(['administrateur']);
+    (new OrderController())->trash();
+});
+Flight::route('POST /commandes/@id:[0-9]+/restaurer', function (string $id) {
+    AuthMiddleware::requireRole(['administrateur']);
+    (new OrderController())->restore((int)$id);
+});
+Flight::route('POST /commandes/@id:[0-9]+/supprimer-definitivement', function (string $id) {
+    AuthMiddleware::requireRole(['administrateur']);
+    (new OrderController())->hardDelete((int)$id);
+});
 Flight::route('GET /commandes', function () {
     AuthMiddleware::requireRole(['utilisateur', 'gestionnaire', 'administrateur']);
     (new OrderController())->index();
@@ -173,4 +195,8 @@ Flight::route('POST /commandes/@id:[0-9]+/statut', function (string $id) {
 Flight::route('POST /commandes/@id:[0-9]+/annuler', function (string $id) {
     AuthMiddleware::requireRole(['gestionnaire', 'administrateur']);
     (new OrderController())->cancel((int)$id);
+});
+Flight::route('POST /commandes/@id:[0-9]+/supprimer', function (string $id) {
+    AuthMiddleware::requireRole(['gestionnaire', 'administrateur']);
+    (new OrderController())->softDelete((int)$id);
 });

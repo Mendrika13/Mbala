@@ -1,0 +1,55 @@
+{% extends 'layout.twig' %}
+
+{% block title %}Corbeille des commandes — MBALA{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <a href="/commandes" class="back-link">← Retour aux commandes</a>
+        <h1>Corbeille des commandes</h1>
+        <p class="muted">Les commandes supprimées définitivement ne peuvent plus être restaurées.</p>
+    </div>
+</div>
+
+{% if orders is empty %}
+    <div class="empty-state card">
+        <h3>Corbeille vide</h3>
+        <p class="muted">Aucune commande supprimée logiquement.</p>
+    </div>
+{% else %}
+    <div class="table-wrap card">
+        <table>
+            <thead>
+                <tr>
+                    <th>Référence</th>
+                    <th>Client</th>
+                    <th>Statut</th>
+                    <th>Supprimée le</th>
+                    <th class="text-right">Actions</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for order in orders %}
+                <tr>
+                    <td>{{ order.reference }}</td>
+                    <td>{{ order.customer_name }}</td>
+                    <td><span class="status-badge status-{{ order.status }}">{{ statuses[order.status] }}</span></td>
+                    <td>{{ order.deleted_at }}</td>
+                    <td class="text-right actions-cell">
+                        <form method="post" action="/commandes/{{ order.id }}/restaurer" class="inline-form">
+                            {{ csrf_field() }}
+                            <button type="submit" class="btn btn-secondary btn-sm">Restaurer</button>
+                        </form>
+                        <form method="post" action="/commandes/{{ order.id }}/supprimer-definitivement" class="inline-form"
+                              onsubmit="return confirm('Supprimer définitivement cette commande et ses lignes ? Cette action est irréversible.');">
+                            {{ csrf_field() }}
+                            <button type="submit" class="btn btn-danger btn-sm">Supprimer définitivement</button>
+                        </form>
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+{% endif %}
+{% endblock %}

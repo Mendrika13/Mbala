@@ -26,6 +26,13 @@
                 <button type="submit" class="btn btn-danger">Annuler la commande</button>
             </form>
         {% endif %}
+
+        {% if order.status == 'annulee' and has_role(['gestionnaire', 'administrateur']) %}
+            <form method="post" action="/commandes/{{ order.id }}/supprimer" class="inline-form" onsubmit="return confirm('Supprimer cette commande annulée de la liste active ?');">
+                {{ csrf_field() }}
+                <button type="submit" class="btn btn-danger">Supprimer</button>
+            </form>
+        {% endif %}
     </div>
     </div>
 </div>

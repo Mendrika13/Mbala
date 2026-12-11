@@ -33,6 +33,11 @@
     {% endif %}
 </form>
 
+<div class="summary-bar card" aria-label="Synthèse des commandes filtrées">
+    <strong>{{ summary.orders_count }} commande{% if summary.orders_count > 1 %}s{% endif %}</strong>
+    <span>Chiffre d’affaires hors annulées : <strong>{{ format_ar(summary.revenue) }}</strong></span>
+</div>
+
 {% if pagination.items is empty %}
     <div class="empty-state card">
         {% if has_filters %}

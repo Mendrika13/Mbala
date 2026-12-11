@@ -39,6 +39,7 @@ class OrderController
         $onlyUserId = $user['role'] === 'utilisateur' ? (int)$user['id'] : null;
 
         $result = (new Order())->paginate($onlyUserId, $search, $status, $sort, $dir, $page, 10, $dateFrom, $dateTo);
+        $summary = (new Order())->summary($onlyUserId, $search, $status, $dateFrom, $dateTo);
 
         // Partie de l'adresse commune aux liens de tri et de pagination (filtres non vides uniquement)
         $baseQuery = http_build_query(array_filter([
@@ -50,6 +51,7 @@ class OrderController
 
         Flight::renderView('orders/index.twig', [
             'pagination' => $result,
+            'summary' => $summary,
             'statuses' => Order::STATUSES,
             'has_filters' => $baseQuery !== '',
             'base_query' => $baseQuery,
@@ -89,10 +91,13 @@ class OrderController
     {
         // Saisie précédente si le formulaire a été refusé (sinon tableau vide)
         $old = Session::getOldInput();
+        $fieldErrors = Session::getFieldErrors();
 
         $lines = isset($old['lines']) && is_array($old['lines']) && $old['lines'] !== []
             ? array_values($old['lines'])
             : [['product_id' => '', 'quantity' => 1]];
+        $products = (new Order())->availableProducts();
+        $lines = $this->withLineStocks($lines, $products);
 
         // Client présélectionné : saisie précédente, sinon ?customer_id=... (lien de la fiche client)
         $selectedCustomer = (int)($old['customer_id'] ?? $_GET['customer_id'] ?? 0);
@@ -100,19 +105,36 @@ class OrderController
         Flight::renderView('orders/form.twig', [
             'is_edit' => false,
             'customers' => (new Customer())->allActive(),
-            'products' => (new Order())->availableProducts(),
+            'products' => $products,
             'selected_customer' => $selectedCustomer,
             'lines' => $lines,
             'notes' => $old['notes'] ?? '',
+            'field_errors' => $fieldErrors,
+            'submission_token' => Session::getOrCreateFormToken('order_create'),
         ]);
     }
 
     public function store(): void
     {
         $user = Session::user();
+        $submissionToken = (string)($_POST['submission_token'] ?? '');
+
+        if (!Session::isFormTokenValid('order_create', $submissionToken)) {
+            Session::flash('error', 'Le formulaire de commande a expiré. Rechargez la page avant de réessayer.');
+            Flight::redirect('/commandes/creer');
+            return;
+        }
+
+        $existingId = Session::getFormTokenResult('order_create', $submissionToken);
+        if ($existingId !== null) {
+            Session::flash('error', 'Cette commande a déjà été enregistrée.');
+            Flight::redirect("/commandes/{$existingId}");
+            return;
+        }
 
         $customerId = (int)($_POST['customer_id'] ?? 0);
-        $notes = Validator::cleanString($_POST['notes'] ?? '', 500);
+        $rawNotes = (string)($_POST['notes'] ?? '');
+        $notes = Validator::cleanString($rawNotes, 500);
         $lines = $this->readLines();
 
         // On garde la saisie pour la réafficher en cas d'erreur
@@ -122,18 +144,22 @@ class OrderController
             'lines' => $lines,
         ]);
 
+        $fieldErrors = [];
         if (!Validator::isPositiveInt($customerId)) {
-            Session::flash('error', 'Veuillez choisir un client.');
-            Flight::redirect('/commandes/creer');
-            return;
+            $fieldErrors['customer_id'] = 'Choisissez un client.';
         }
         if ($lines === []) {
-            Session::flash('error', 'La commande doit contenir au moins un article.');
-            Flight::redirect('/commandes/creer');
-            return;
+            $fieldErrors['lines'] = 'Ajoutez au moins un article.';
         }
-        $cleanLines = $this->validateLines($lines);
-        if ($cleanLines === null) {
+        if (mb_strlen($rawNotes) > 500) {
+            $fieldErrors['notes'] = 'Les notes ne peuvent pas dépasser 500 caractères.';
+        }
+
+        $availableProducts = (new Order())->availableProducts();
+        $cleanLines = $this->validateLines($lines, $availableProducts, $fieldErrors);
+        if ($fieldErrors !== []) {
+            Session::setFieldErrors($fieldErrors);
+            Session::flash('error', 'Veuillez corriger les champs indiqués.');
             Flight::redirect('/commandes/creer');
             return;
         }
@@ -142,12 +168,15 @@ class OrderController
         try {
             $orderId = (new Order())->createOrderAtomic($customerId, (int)$user['id'], $cleanLines, $notes);
         } catch (DomainException $e) {
+            Session::setFieldErrors(['lines' => $e->getMessage()]);
             Session::flash('error', $e->getMessage());
             Flight::redirect('/commandes/creer');
             return;
         }
 
         Session::getOldInput(); // succès : on efface la saisie mémorisée
+        Session::getFieldErrors();
+        Session::rememberFormTokenResult('order_create', $submissionToken, $orderId);
         (new AuditLog())->log((int)$user['id'], 'CREATE', 'orders', $orderId, 'Création d\'une commande');
         Session::flash('success', 'Commande créée avec succès.');
         Flight::redirect("/commandes/{$orderId}");
@@ -161,6 +190,7 @@ class OrderController
         }
 
         $old = Session::getOldInput();
+        $fieldErrors = Session::getFieldErrors();
 
         // Lignes actuelles de la commande + quantités déjà réservées
         $current = [];
@@ -173,13 +203,16 @@ class OrderController
         $lines = isset($old['lines']) && is_array($old['lines']) && $old['lines'] !== []
             ? array_values($old['lines'])
             : $current;
+        $products = (new Order())->availableProducts($keep);
+        $lines = $this->withLineStocks($lines, $products);
 
         Flight::renderView('orders/form.twig', [
             'is_edit' => true,
             'order' => $order,
-            'products' => (new Order())->availableProducts($keep),
+            'products' => $products,
             'lines' => $lines,
             'notes' => $old['notes'] ?? ($order['notes'] ?? ''),
+            'field_errors' => $fieldErrors,
         ]);
     }
 
@@ -191,17 +224,27 @@ class OrderController
         }
         $user = Session::user();
 
-        $notes = Validator::cleanString($_POST['notes'] ?? '', 500);
+        $rawNotes = (string)($_POST['notes'] ?? '');
+        $notes = Validator::cleanString($rawNotes, 500);
         $lines = $this->readLines();
         Session::setOldInput(['notes' => $notes, 'lines' => $lines]);
 
+        $fieldErrors = [];
         if ($lines === []) {
-            Session::flash('error', 'La commande doit contenir au moins un article.');
-            Flight::redirect("/commandes/{$id}/modifier");
-            return;
+            $fieldErrors['lines'] = 'Ajoutez au moins un article.';
         }
-        $cleanLines = $this->validateLines($lines);
-        if ($cleanLines === null) {
+        if (mb_strlen($rawNotes) > 500) {
+            $fieldErrors['notes'] = 'Les notes ne peuvent pas dépasser 500 caractères.';
+        }
+
+        $keep = [];
+        foreach ($order['items'] as $item) {
+            $keep[(int)$item['product_id']] = (int)$item['quantity'];
+        }
+        $cleanLines = $this->validateLines($lines, (new Order())->availableProducts($keep), $fieldErrors);
+        if ($fieldErrors !== []) {
+            Session::setFieldErrors($fieldErrors);
+            Session::flash('error', 'Veuillez corriger les champs indiqués.');
             Flight::redirect("/commandes/{$id}/modifier");
             return;
         }
@@ -209,12 +252,14 @@ class OrderController
         try {
             (new Order())->updateLinesAtomic($id, $cleanLines, $notes);
         } catch (DomainException $e) {
+            Session::setFieldErrors(['lines' => $e->getMessage()]);
             Session::flash('error', $e->getMessage());
             Flight::redirect("/commandes/{$id}/modifier");
             return;
         }
 
         Session::getOldInput();
+        Session::getFieldErrors();
         (new AuditLog())->log((int)$user['id'], 'UPDATE', 'orders', $id, "Modification des lignes de {$order['reference']}");
         Session::flash('success', 'Commande modifiée, total et stock recalculés.');
         Flight::redirect("/commandes/{$id}");
@@ -271,6 +316,73 @@ class OrderController
         Flight::redirect("/commandes/{$id}");
     }
 
+    public function trash(): void
+    {
+        Flight::renderView('orders/trash.twig', [
+            'orders' => (new Order())->listDeleted(),
+            'statuses' => Order::STATUSES,
+        ]);
+    }
+
+    public function softDelete(int $id): void
+    {
+        $model = new Order();
+        $order = $model->findById($id);
+        if (!$order) {
+            Flight::notFound();
+            return;
+        }
+
+        try {
+            $model->softDelete($id);
+        } catch (DomainException $e) {
+            Session::flash('error', $e->getMessage());
+            Flight::redirect("/commandes/{$id}");
+            return;
+        }
+
+        (new AuditLog())->log((int)Session::user()['id'], 'SOFT_DELETE', 'orders', $id, "Suppression logique de {$order['reference']}");
+        Session::flash('success', 'Commande supprimée de la liste active.');
+        Flight::redirect('/commandes');
+    }
+
+    public function restore(int $id): void
+    {
+        $model = new Order();
+        $order = $model->findDeletedById($id);
+        if (!$order) {
+            Flight::notFound();
+            return;
+        }
+
+        $model->restore($id);
+        (new AuditLog())->log((int)Session::user()['id'], 'RESTORE', 'orders', $id, "Restauration de {$order['reference']}");
+        Session::flash('success', 'Commande restaurée.');
+        Flight::redirect('/commandes/corbeille');
+    }
+
+    public function hardDelete(int $id): void
+    {
+        $model = new Order();
+        $order = $model->findDeletedById($id);
+        if (!$order) {
+            Flight::notFound();
+            return;
+        }
+
+        try {
+            $model->hardDelete($id);
+        } catch (DomainException $e) {
+            Session::flash('error', $e->getMessage());
+            Flight::redirect('/commandes/corbeille');
+            return;
+        }
+
+        (new AuditLog())->log((int)Session::user()['id'], 'HARD_DELETE', 'orders', $id, "Suppression définitive de {$order['reference']}");
+        Session::flash('success', 'Commande supprimée définitivement.');
+        Flight::redirect('/commandes/corbeille');
+    }
+
     // ----- Méthodes privées -----
 
     /** Un simple utilisateur ne voit que ses commandes. */
@@ -317,7 +429,7 @@ class OrderController
         return $order;
     }
 
-    /** Lit $_POST['lines'] et ignore les lignes sans produit. */
+    /** Lit les lignes telles qu'elles ont été envoyées, même si le produit est vide. */
     private function readLines(): array
     {
         $lines = [];
@@ -329,36 +441,79 @@ class OrderController
             if (!is_array($raw)) {
                 continue;
             }
-            $productId = $raw['product_id'] ?? '';
-            if ($productId === '') {
-                continue;
-            }
             $lines[] = [
-                'product_id' => $productId,
+                'product_id' => $raw['product_id'] ?? '',
                 'quantity' => $raw['quantity'] ?? '',
             ];
         }
         return $lines;
     }
 
-    /** Vérifie les lignes. Retourne les lignes en entiers, ou null (avec message d'erreur). */
-    private function validateLines(array $lines): ?array
+    private function withLineStocks(array $lines, array $products): array
+    {
+        $stocks = [];
+        foreach ($products as $product) {
+            $stocks[(int)$product['id']] = (int)$product['stock'];
+        }
+
+        foreach ($lines as &$line) {
+            $productId = (int)($line['product_id'] ?? 0);
+            $line['stock'] = $stocks[$productId] ?? '';
+        }
+        unset($line);
+        return $lines;
+    }
+
+    /** Vérifie les lignes et renseigne les erreurs au niveau de chaque champ. */
+    private function validateLines(array $lines, array $products, array &$fieldErrors): ?array
     {
         $clean = [];
-        foreach ($lines as $line) {
-            if (!Validator::isPositiveInt($line['product_id']) || !Validator::isPositiveInt($line['quantity'])) {
-                Session::flash('error', 'Chaque article doit avoir un produit et une quantité entière supérieure à zéro.');
-                return null;
+        $available = [];
+        foreach ($products as $product) {
+            $available[(int)$product['id']] = $product;
+        }
+
+        $totals = [];
+        foreach ($lines as $index => $line) {
+            $productId = $line['product_id'];
+            $quantity = $line['quantity'];
+            if (!Validator::isPositiveInt($productId)) {
+                $fieldErrors["lines.{$index}.product_id"] = 'Choisissez un produit.';
+            } elseif (!isset($available[(int)$productId])
+                || (int)$available[(int)$productId]['is_archived'] === 1
+                || $available[(int)$productId]['deleted_at'] !== null) {
+                $fieldErrors["lines.{$index}.product_id"] = 'Ce produit n’est plus disponible.';
+            }
+            if (!Validator::isPositiveInt($quantity)) {
+                $fieldErrors["lines.{$index}.quantity"] = 'La quantité doit être un entier supérieur ou égal à 1.';
+            }
+
+            if (Validator::isPositiveInt($productId) && Validator::isPositiveInt($quantity)) {
+                $totals[(int)$productId] = ($totals[(int)$productId] ?? 0) + (int)$quantity;
             }
             $clean[] = [
-                'product_id' => (int)$line['product_id'],
-                'quantity' => (int)$line['quantity'],
+                'product_id' => (int)$productId,
+                'quantity' => (int)$quantity,
             ];
+        }
+
+        foreach ($lines as $index => $line) {
+            $productId = (int)$line['product_id'];
+            if (!isset($available[$productId]) || !isset($totals[$productId])) {
+                continue;
+            }
+            if ($totals[$productId] > (int)$available[$productId]['stock']) {
+                $fieldErrors["lines.{$index}.quantity"] = 'La quantité totale dépasse le stock disponible (' . $available[$productId]['stock'] . ').';
+            }
+        }
+
+        if ($fieldErrors !== []) {
+            return null;
         }
         return $clean;
     }
 
-    private function cleanDate(string $value): string
+    public static function cleanDate(string $value): string
     {
         $value = trim($value);
         if (preg_match('/^(\d{4})-(\d{2})-(\d{2})$/D', $value, $matches) !== 1) {

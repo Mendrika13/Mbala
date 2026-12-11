@@ -30,7 +30,7 @@ class Customer extends BaseModel
 
         $sql = "SELECT c.*, COUNT(o.id) AS orders_count, COALESCE(SUM(CASE WHEN o.status != 'annulee' THEN o.total_amount ELSE 0 END), 0) AS total_spent
                 FROM customers c
-                LEFT JOIN orders o ON o.customer_id = c.id
+                LEFT JOIN orders o ON o.customer_id = c.id AND o.deleted_at IS NULL
                 {$where}
                 GROUP BY c.id
                 ORDER BY c.{$sort} {$dir}
