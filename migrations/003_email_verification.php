@@ -42,6 +42,22 @@ function applyEmailVerificationMigration(PDO $pdo): void
          ON users(email_verification_token_hash)
          WHERE email_verification_token_hash IS NOT NULL'
     );
+    $pdo->exec(
+        'CREATE TABLE IF NOT EXISTS email_verification_requests (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            email_hash TEXT NOT NULL,
+            ip_hash TEXT NOT NULL,
+            requested_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+        )'
+    );
+    $pdo->exec(
+        'CREATE INDEX IF NOT EXISTS idx_email_verification_requests_email
+         ON email_verification_requests(email_hash, requested_at)'
+    );
+    $pdo->exec(
+        'CREATE INDEX IF NOT EXISTS idx_email_verification_requests_ip
+         ON email_verification_requests(ip_hash, requested_at)'
+    );
 
     $pdo->exec(
         "CREATE TRIGGER IF NOT EXISTS users_pending_email_not_active_insert

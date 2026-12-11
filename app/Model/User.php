@@ -48,6 +48,96 @@ class User extends BaseModel
         return (int)$this->db->lastInsertId();
     }
 
+    public function createEmailVerificationToken(int $userId): string
+    {
+        $token = bin2hex(random_bytes(32));
+        $tokenHash = hash('sha256', $token);
+        $expires = gmdate('Y-m-d H:i:s', time() + 3600);
+        $stmt = $this->db->prepare(
+            'UPDATE users
+             SET email_verification_token_hash = ?, email_verification_expires_at = ?, updated_at = CURRENT_TIMESTAMP
+             WHERE id = ? AND email_verified_at IS NULL'
+        );
+        $stmt->execute([$tokenHash, $expires, $userId]);
+
+        if ($stmt->rowCount() !== 1) {
+            throw new \DomainException('Ce compte est déjà vérifié.');
+        }
+
+        return $token;
+    }
+
+    public function confirmEmail(string $token): bool
+    {
+        if (!preg_match('/\A[a-f0-9]{64}\z/i', $token)) {
+            return false;
+        }
+
+        $tokenHash = hash('sha256', $token);
+        $stmt = $this->db->prepare(
+            'UPDATE users
+             SET email_verified_at = CURRENT_TIMESTAMP,
+                 email_verification_token_hash = NULL,
+                 email_verification_expires_at = NULL,
+                 updated_at = CURRENT_TIMESTAMP
+             WHERE email_verification_token_hash = ?
+               AND email_verification_expires_at > CURRENT_TIMESTAMP
+               AND email_verified_at IS NULL'
+        );
+        $stmt->execute([$tokenHash]);
+
+        return $stmt->rowCount() === 1;
+    }
+
+    public function clearEmailVerificationToken(int $userId): void
+    {
+        $stmt = $this->db->prepare(
+            'UPDATE users
+             SET email_verification_token_hash = NULL, email_verification_expires_at = NULL
+             WHERE id = ?'
+        );
+        $stmt->execute([$userId]);
+    }
+
+    public function isEmailVerificationRateLimited(string $email, string $ipAddress): bool
+    {
+        $windowStart = gmdate('Y-m-d H:i:s', time() - 900);
+        $emailHash = hash('sha256', mb_strtolower(trim($email)));
+        $ipHash = hash('sha256', $ipAddress);
+
+        $emailStmt = $this->db->prepare(
+            'SELECT COUNT(*) FROM email_verification_requests WHERE email_hash = ? AND requested_at >= ?'
+        );
+        $emailStmt->execute([$emailHash, $windowStart]);
+        if ((int)$emailStmt->fetchColumn() >= 3) {
+            return true;
+        }
+
+        $ipStmt = $this->db->prepare(
+            'SELECT COUNT(*) FROM email_verification_requests WHERE ip_hash = ? AND requested_at >= ?'
+        );
+        $ipStmt->execute([$ipHash, $windowStart]);
+
+        return (int)$ipStmt->fetchColumn() >= 10;
+    }
+
+    public function recordEmailVerificationRequest(string $email, string $ipAddress): void
+    {
+        $dayStart = gmdate('Y-m-d H:i:s', time() - 86400);
+        $this->db->prepare(
+            'DELETE FROM email_verification_requests WHERE requested_at < ?'
+        )->execute([$dayStart]);
+
+        $stmt = $this->db->prepare(
+            'INSERT INTO email_verification_requests (email_hash, ip_hash, requested_at)
+             VALUES (?, ?, CURRENT_TIMESTAMP)'
+        );
+        $stmt->execute([
+            hash('sha256', mb_strtolower(trim($email))),
+            hash('sha256', $ipAddress),
+        ]);
+    }
+
     public function recordFailedLogin(int $userId, int $currentAttempts): void
     {
         $attempts = $currentAttempts + 1;

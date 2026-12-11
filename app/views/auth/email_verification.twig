@@ -1,0 +1,19 @@
+{% extends 'layout.twig' %}
+
+{% block title %}Confirmation de l’adresse e-mail — MBALA{% endblock %}
+
+{% block content %}
+<div class="auth-wrapper">
+    <div class="card">
+        {% if success %}
+            <h1>Adresse e-mail confirmée</h1>
+            <p>Votre adresse e-mail a été vérifiée. Vous pouvez maintenant vous connecter.</p>
+            <a href="/connexion" class="btn btn-primary btn-block mt-md">Se connecter</a>
+        {% else %}
+            <h1>Lien invalide ou expiré</h1>
+            <p class="muted">Ce lien est invalide, expiré ou a déjà été utilisé.</p>
+            <a href="/verification-email/renvoyer" class="btn btn-secondary btn-block mt-md">Renvoyer un lien</a>
+        {% endif %}
+    </div>
+</div>
+{% endblock %}

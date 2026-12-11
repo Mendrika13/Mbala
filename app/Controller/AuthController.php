@@ -6,6 +6,7 @@ namespace App\Controller;
 
 use App\Model\AuditLog;
 use App\Model\User;
+use App\Utils\EmailVerificationMailer;
 use App\Utils\PasswordResetMailer;
 use App\Utils\Session;
 use App\Utils\Validator;
@@ -61,12 +62,11 @@ class AuthController
 
         // RG-03 : rôle forcé à 'utilisateur' côté serveur
         $userId = $userModel->create($fullName, $email, $password);
-        $created = $userModel->findById($userId);
+        $this->sendEmailVerification($userModel, $userId, $email);
 
-        (new AuditLog())->log($userId, 'REGISTER', 'users', $userId, "Inscription du compte {$email}");
-        Session::setUser($created);
-        Session::flash('success', 'Bienvenue sur Mbala ! Votre compte employé a été créé.');
-        Flight::redirect('/clients');
+        (new AuditLog())->log($userId, 'REGISTER', 'users', $userId, 'Inscription du compte en attente de vérification.');
+        Session::flash('success', 'Votre compte a été créé. Consultez votre e-mail pour confirmer votre adresse.');
+        Flight::redirect('/connexion');
     }
 
     public function loginForm(): void
@@ -107,6 +107,12 @@ class AuthController
         if (!empty($user['locked_until']) && strtotime($user['locked_until']) > time()) {
             (new AuditLog())->log((int)$user['id'], 'LOGIN_BLOCKED_LOCKED', 'users', (int)$user['id'], 'Connexion refusée : compte temporairement verrouillé.');
             Session::flash('error', $genericError);
+            Flight::redirect('/connexion');
+            return;
+        }
+
+        if (empty($user['email_verified_at'])) {
+            Session::flash('error', 'Confirmez votre adresse e-mail avant de vous connecter.');
             Flight::redirect('/connexion');
             return;
         }
@@ -214,5 +220,51 @@ class AuthController
 
         Session::flash('success', 'Votre mot de passe a été modifié. Vous pouvez vous connecter.');
         Flight::redirect('/connexion');
+    }
+
+    public function verifyEmail(): void
+    {
+        $token = Validator::cleanString($_GET['token'] ?? '', 64);
+        $confirmed = (new User())->confirmEmail($token);
+
+        Flight::renderView('auth/email_verification.twig', [
+            'success' => $confirmed,
+        ]);
+    }
+
+    public function resendVerificationForm(): void
+    {
+        Flight::renderView('auth/resend_email_verification.twig');
+    }
+
+    public function resendVerification(): void
+    {
+        $email = Validator::cleanString($_POST['email'] ?? '', 180);
+        $userModel = new User();
+        $ipAddress = (string)($_SERVER['REMOTE_ADDR'] ?? 'unknown');
+        $rateLimited = $userModel->isEmailVerificationRateLimited($email, $ipAddress);
+
+        if (!$rateLimited) {
+            $userModel->recordEmailVerificationRequest($email, $ipAddress);
+            $user = Validator::isValidEmail($email) ? $userModel->findByEmailWithAuth($email) : null;
+
+            if ($user && empty($user['email_verified_at'])) {
+                $this->sendEmailVerification($userModel, (int)$user['id'], $email);
+            }
+        }
+
+        Session::flash(
+            'success',
+            'Si cette adresse nécessite une vérification, un nouveau lien vient d’être envoyé.'
+        );
+        Flight::redirect('/connexion');
+    }
+
+    private function sendEmailVerification(User $userModel, int $userId, string $email): void
+    {
+        $token = $userModel->createEmailVerificationToken($userId);
+        if (!(new EmailVerificationMailer())->sendLink($email, $token)) {
+            $userModel->clearEmailVerificationToken($userId);
+        }
     }
 }

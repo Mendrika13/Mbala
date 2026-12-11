@@ -41,6 +41,9 @@ Flight::route('GET /tableau-de-bord', function (): void {
 });
 Flight::route('GET /inscription', [AuthController::class, 'registerForm']);
 Flight::route('POST /inscription', [AuthController::class, 'register']);
+Flight::route('GET /verifier-email', [AuthController::class, 'verifyEmail']);
+Flight::route('GET /verification-email/renvoyer', [AuthController::class, 'resendVerificationForm']);
+Flight::route('POST /verification-email/renvoyer', [AuthController::class, 'resendVerification']);
 Flight::route('GET /connexion', [AuthController::class, 'loginForm']);
 Flight::route('POST /connexion', [AuthController::class, 'login']);
 Flight::route('POST /deconnexion', [AuthController::class, 'logout']);

@@ -35,7 +35,9 @@ class EmailVerificationMigrationTest extends TestCase
 
     public function testMigrationIsReentrantAndAddsVerificationFields(): void
     {
+        // @phpstan-ignore-next-line La migration est chargée au-dessus du fichier.
         applyEmailVerificationMigration($this->db);
+        // @phpstan-ignore-next-line La migration est chargée au-dessus du fichier.
         applyEmailVerificationMigration($this->db);
 
         $columns = [];
@@ -54,6 +56,7 @@ class EmailVerificationMigrationTest extends TestCase
 
     public function testPendingEmailCannotMatchActiveOrAnotherPendingEmail(): void
     {
+        // @phpstan-ignore-next-line La migration est chargée au-dessus du fichier.
         applyEmailVerificationMigration($this->db);
 
         try {
