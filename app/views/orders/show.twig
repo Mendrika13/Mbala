@@ -91,4 +91,36 @@
         </tfoot>
     </table>
 </div>
+
+{% if can_view_status_history %}
+<div class="card mt-sm">
+    <h3>Historique des statuts</h3>
+    {% if status_history is empty %}
+        <p class="muted mt-sm">Aucun changement de statut enregistré.</p>
+    {% else %}
+        <div class="table-wrap mt-sm">
+            <table>
+                <thead>
+                    <tr>
+                        <th>Ancien statut</th>
+                        <th>Nouveau statut</th>
+                        <th>Auteur</th>
+                        <th>Date</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for entry in status_history %}
+                    <tr>
+                        <td>{{ entry.from_status ? statuses[entry.from_status] : 'Création' }}</td>
+                        <td><span class="status-badge status-{{ entry.to_status }}">{{ statuses[entry.to_status] }}</span></td>
+                        <td>{{ entry.actor_name }}</td>
+                        <td>{{ entry.changed_at }}</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    {% endif %}
+</div>
+{% endif %}
 {% endblock %}

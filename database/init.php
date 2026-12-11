@@ -24,6 +24,8 @@ $categoryMigration = file_get_contents($root . '/migrations/002_category_updated
 $pdo->exec($categoryMigration);
 $passwordResetMigration = file_get_contents($root . '/migrations/003_password_reset_security.sql');
 $pdo->exec($passwordResetMigration);
+$orderStatusHistoryMigration = file_get_contents($root . '/migrations/004_order_status_history.sql');
+$pdo->exec($orderStatusHistoryMigration);
 
 $emailVerificationMigration = $root . '/migrations/003_email_verification.php';
 require_once $emailVerificationMigration;
@@ -41,7 +43,8 @@ foreach ([
     '001_schema.sql',
     '002_category_updated_at.sql',
     '003_password_reset_security.sql',
-    '003_email_verification.php'
+    '003_email_verification.php',
+    '004_order_status_history.sql'
 ] as $migrationName) {
     $migrationStmt->execute([$migrationName, date('c')]);
 }
@@ -56,7 +59,10 @@ $users = [
     ['Employé Vendeur', 'employe@mbala.mg', password_hash('Employe123!', PASSWORD_DEFAULT), 'utilisateur'],
 ];
 
-$stmt = $pdo->prepare('INSERT INTO users (full_name, email, password_hash, role, is_active) VALUES (?, ?, ?, ?, 1)');
+$stmt = $pdo->prepare(
+    'INSERT INTO users (full_name, email, email_verified_at, password_hash, role, is_active)
+     VALUES (?, ?, CURRENT_TIMESTAMP, ?, ?, 1)'
+);
 foreach ($users as $u) {
     $stmt->execute($u);
 }
@@ -119,6 +125,10 @@ foreach ($ordersData as $ord) {
         $itemStmt->execute([$orderId, $p['id'], $p['name'], $p['size'], $p['color'], $p['price'], $qty, $sub]);
         $stockStmt->execute([$qty, $p['id']]);
     }
+    $pdo->prepare(
+        'INSERT INTO order_status_history (order_id, from_status, to_status, changed_by)
+         VALUES (?, NULL, ?, ?)'
+    )->execute([$orderId, $ord['status'], $ord['user_id']]);
     $pdo->commit();
 }
 

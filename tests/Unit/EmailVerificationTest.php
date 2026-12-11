@@ -56,12 +56,32 @@ class EmailVerificationTest extends TestCase
         )->fetchColumn();
 
         self::assertSame(hash('sha256', $token), $storedHash);
-        self::assertTrue($this->users->confirmEmail($token));
-        self::assertFalse($this->users->confirmEmail($token));
+        self::assertNotNull($this->users->confirmEmail($token));
+        self::assertNull($this->users->confirmEmail($token));
 
         $user = $this->users->findByEmailWithAuth('user@example.test');
         self::assertNotNull($user['email_verified_at']);
         self::assertNull($user['email_verification_token_hash']);
+    }
+
+    public function testInvalidTokenIsRejected(): void
+    {
+        self::assertNull($this->users->confirmEmail('not-a-valid-token'));
+        self::assertNull($this->users->confirmEmail(str_repeat('z', 64)));
+    }
+
+    public function testNewAccountStartsUnverified(): void
+    {
+        $userId = $this->users->create(
+            'Nouvel utilisateur',
+            'new@example.test',
+            'CurrentPassword123'
+        );
+        $user = $this->users->findByEmailWithAuth('new@example.test');
+
+        self::assertSame($userId, (int)$user['id']);
+        self::assertNull($user['email_verified_at']);
+        self::assertSame('utilisateur', $user['role']);
     }
 
     public function testExpiredTokenIsRejected(): void
@@ -72,7 +92,50 @@ class EmailVerificationTest extends TestCase
             "UPDATE users SET email_verification_expires_at = '2000-01-01 00:00:00' WHERE id = 1"
         );
 
-        self::assertFalse($this->users->confirmEmail($token));
+        self::assertNull($this->users->confirmEmail($token));
+    }
+
+    public function testPendingEmailIsAppliedOnlyAfterConfirmation(): void
+    {
+        $userId = $this->createUser();
+        $this->db->exec(
+            "UPDATE users SET email_verified_at = CURRENT_TIMESTAMP WHERE id = {$userId}"
+        );
+        $token = $this->users->requestEmailChange(
+            $userId,
+            'Nouvel utilisateur',
+            'pending@example.test'
+        );
+
+        $pending = $this->users->findById($userId);
+        self::assertSame('user@example.test', $pending['email']);
+        self::assertSame('pending@example.test', $pending['pending_email']);
+        self::assertSame(hash('sha256', $token), $pending['email_verification_token_hash']);
+
+        $confirmed = $this->users->confirmEmail($token);
+        self::assertSame('pending@example.test', $confirmed['email']);
+
+        $updated = $this->users->findById($userId);
+        self::assertSame('pending@example.test', $updated['email']);
+        self::assertNull($updated['pending_email']);
+        self::assertNull($updated['email_verification_token_hash']);
+    }
+
+    public function testPendingEmailCanBeFoundForNeutralResend(): void
+    {
+        $userId = $this->createUser();
+        $this->db->exec(
+            "UPDATE users SET email_verified_at = CURRENT_TIMESTAMP WHERE id = {$userId}"
+        );
+        $this->users->requestEmailChange(
+            $userId,
+            'Utilisateur',
+            'pending@example.test'
+        );
+
+        $found = $this->users->findByPendingEmail('PENDING@example.test');
+        self::assertNotNull($found);
+        self::assertSame($userId, (int)$found['id']);
     }
 
     public function testResendRateLimitIsAppliedByEmailAndIp(): void
@@ -98,6 +161,22 @@ class EmailVerificationTest extends TestCase
         self::assertTrue(
             $this->users->isEmailVerificationRateLimited('third@example.test', '192.0.2.10')
         );
+    }
+
+    public function testNeutralResendDoesNotRevealAccountState(): void
+    {
+        $unknownEmail = 'unknown@example.test';
+        $verifiedEmail = 'verified@example.test';
+
+        $this->db->exec(
+            "INSERT INTO users (full_name, email, email_verified_at, password_hash)
+             VALUES ('Utilisateur vérifié', '{$verifiedEmail}', CURRENT_TIMESTAMP, 'hash')"
+        );
+
+        self::assertNull($this->users->findByEmailWithAuth($unknownEmail));
+        self::assertNull($this->users->findByPendingEmail($unknownEmail));
+        self::assertNotNull($this->users->findByEmailWithAuth($verifiedEmail));
+        self::assertNull($this->users->findByPendingEmail($verifiedEmail));
     }
 
     public function testMailerWritesLinkWithoutStoringTokenInDatabase(): void

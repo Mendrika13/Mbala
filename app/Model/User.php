@@ -8,7 +8,12 @@ class User extends BaseModel
 {
     public function findById(int $id): ?array
     {
-        $stmt = $this->db->prepare('SELECT id, full_name, email, role, is_active, created_at, updated_at FROM users WHERE id = ?');
+        $stmt = $this->db->prepare(
+            'SELECT id, full_name, email, email_verified_at, pending_email,
+                    email_verification_token_hash, email_verification_expires_at,
+                    role, is_active, created_at, updated_at
+             FROM users WHERE id = ?'
+        );
         $stmt->execute([$id]);
         $row = $stmt->fetch();
         return $row ?: null;
@@ -17,6 +22,16 @@ class User extends BaseModel
     public function findByEmailWithAuth(string $email): ?array
     {
         $stmt = $this->db->prepare('SELECT * FROM users WHERE email = ?');
+        $stmt->execute([mb_strtolower(trim($email))]);
+        $row = $stmt->fetch();
+        return $row ?: null;
+    }
+
+    public function findByPendingEmail(string $email): ?array
+    {
+        $stmt = $this->db->prepare(
+            'SELECT * FROM users WHERE LOWER(pending_email) = ?'
+        );
         $stmt->execute([mb_strtolower(trim($email))]);
         $row = $stmt->fetch();
         return $row ?: null;
@@ -67,26 +82,83 @@ class User extends BaseModel
         return $token;
     }
 
-    public function confirmEmail(string $token): bool
+    public function requestEmailChange(int $userId, string $fullName, string $pendingEmail): string
+    {
+        $token = bin2hex(random_bytes(32));
+        $tokenHash = hash('sha256', $token);
+        $expires = gmdate('Y-m-d H:i:s', time() + 3600);
+
+        $this->db->exec('BEGIN IMMEDIATE');
+        try {
+            $stmt = $this->db->prepare(
+                'UPDATE users
+                 SET full_name = ?, pending_email = ?, email_verification_token_hash = ?,
+                     email_verification_expires_at = ?, updated_at = CURRENT_TIMESTAMP
+                 WHERE id = ? AND email_verified_at IS NOT NULL'
+            );
+            $stmt->execute([$fullName, $pendingEmail, $tokenHash, $expires, $userId]);
+            if ($stmt->rowCount() !== 1) {
+                throw new \DomainException('Votre adresse actuelle doit être vérifiée avant tout changement.');
+            }
+            $this->db->exec('COMMIT');
+            return $token;
+        } catch (\Throwable $exception) {
+            if ($this->db->inTransaction()) {
+                $this->db->exec('ROLLBACK');
+            }
+            throw $exception;
+        }
+    }
+
+    public function confirmEmail(string $token): ?array
     {
         if (!preg_match('/\A[a-f0-9]{64}\z/i', $token)) {
-            return false;
+            return null;
         }
 
         $tokenHash = hash('sha256', $token);
-        $stmt = $this->db->prepare(
-            'UPDATE users
-             SET email_verified_at = CURRENT_TIMESTAMP,
-                 email_verification_token_hash = NULL,
-                 email_verification_expires_at = NULL,
-                 updated_at = CURRENT_TIMESTAMP
-             WHERE email_verification_token_hash = ?
-               AND email_verification_expires_at > CURRENT_TIMESTAMP
-               AND email_verified_at IS NULL'
-        );
-        $stmt->execute([$tokenHash]);
+        $this->db->exec('BEGIN IMMEDIATE');
+        try {
+            $select = $this->db->prepare(
+                'SELECT id, email, pending_email
+                 FROM users
+                 WHERE email_verification_token_hash = ?
+                   AND email_verification_expires_at > CURRENT_TIMESTAMP'
+            );
+            $select->execute([$tokenHash]);
+            $user = $select->fetch();
+            if (!$user) {
+                $this->db->exec('ROLLBACK');
+                return null;
+            }
 
-        return $stmt->rowCount() === 1;
+            $pendingEmail = $user['pending_email'];
+            $update = $this->db->prepare(
+                'UPDATE users
+                 SET email = CASE WHEN pending_email IS NULL THEN email ELSE pending_email END,
+                     pending_email = NULL,
+                     email_verified_at = CURRENT_TIMESTAMP,
+                     email_verification_token_hash = NULL,
+                     email_verification_expires_at = NULL,
+                     updated_at = CURRENT_TIMESTAMP
+                 WHERE id = ? AND email_verification_token_hash = ?'
+            );
+            $update->execute([(int)$user['id'], $tokenHash]);
+            if ($update->rowCount() !== 1) {
+                throw new \DomainException('Ce lien de vérification ne peut plus être utilisé.');
+            }
+
+            $this->db->exec('COMMIT');
+            return [
+                'id' => (int)$user['id'],
+                'email' => $pendingEmail !== null ? (string)$pendingEmail : (string)$user['email'],
+            ];
+        } catch (\Throwable $exception) {
+            if ($this->db->inTransaction()) {
+                $this->db->exec('ROLLBACK');
+            }
+            throw $exception;
+        }
     }
 
     public function clearEmailVerificationToken(int $userId): void
@@ -97,6 +169,32 @@ class User extends BaseModel
              WHERE id = ?'
         );
         $stmt->execute([$userId]);
+    }
+
+    public function clearPendingEmail(int $userId): void
+    {
+        $stmt = $this->db->prepare(
+            'UPDATE users
+             SET pending_email = NULL,
+                 email_verification_token_hash = NULL,
+                 email_verification_expires_at = NULL
+             WHERE id = ?'
+        );
+        $stmt->execute([$userId]);
+    }
+
+    public function pendingEmailExists(string $email, ?int $exceptUserId = null): bool
+    {
+        $sql = 'SELECT 1 FROM users WHERE LOWER(pending_email) = ?';
+        $params = [mb_strtolower(trim($email))];
+        if ($exceptUserId !== null) {
+            $sql .= ' AND id != ?';
+            $params[] = $exceptUserId;
+        }
+
+        $stmt = $this->db->prepare($sql . ' LIMIT 1');
+        $stmt->execute($params);
+        return $stmt->fetchColumn() !== false;
     }
 
     public function isEmailVerificationRateLimited(string $email, string $ipAddress): bool

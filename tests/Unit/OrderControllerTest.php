@@ -31,4 +31,25 @@ class OrderControllerTest extends TestCase
             'empty date' => ['', ''],
         ];
     }
+
+    /**
+     * @dataProvider statusHistoryRoleValues
+     */
+    public function testStatusHistoryIsVisibleOnlyToManagementRoles(?array $user, bool $expected): void
+    {
+        $method = new ReflectionMethod(OrderController::class, 'canViewStatusHistory');
+        $method->setAccessible(true);
+
+        $this->assertSame($expected, $method->invoke(new OrderController(), $user));
+    }
+
+    public static function statusHistoryRoleValues(): array
+    {
+        return [
+            'utilisateur' => [['id' => 1, 'role' => 'utilisateur'], false],
+            'gestionnaire' => [['id' => 2, 'role' => 'gestionnaire'], true],
+            'administrateur' => [['id' => 3, 'role' => 'administrateur'], true],
+            'non connecté' => [null, false],
+        ];
+    }
 }

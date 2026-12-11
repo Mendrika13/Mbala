@@ -31,6 +31,10 @@ class AuthAuditTest extends TestCase
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 full_name TEXT NOT NULL,
                 email TEXT NOT NULL UNIQUE,
+                email_verified_at DATETIME NULL,
+                pending_email TEXT NULL,
+                email_verification_token_hash TEXT NULL,
+                email_verification_expires_at DATETIME NULL,
                 password_hash TEXT NOT NULL,
                 role TEXT NOT NULL DEFAULT \'utilisateur\',
                 is_active INTEGER NOT NULL DEFAULT 1,
@@ -115,12 +119,50 @@ class AuthAuditTest extends TestCase
         }
     }
 
-    private function createUser(string $email, int $isActive, ?string $lockedUntil): int
+    public function testUnverifiedAccountCannotLogin(): void
+    {
+        $userId = $this->createUser(
+            'unverified@example.test',
+            1,
+            null,
+            false
+        );
+
+        $_POST = ['email' => 'unverified@example.test', 'password' => 'correct-password'];
+        (new AuthController())->login();
+
+        $event = $this->db->query(
+            'SELECT action, user_id, entity_id FROM audit_logs'
+        )->fetch();
+        self::assertFalse($event);
+        self::assertArrayNotHasKey('user', $_SESSION);
+        self::assertSame(
+            'Confirmez votre adresse e-mail avant de vous connecter.',
+            $_SESSION['flashes'][0]['message']
+        );
+        self::assertGreaterThan(0, $userId);
+    }
+
+    private function createUser(
+        string $email,
+        int $isActive,
+        ?string $lockedUntil,
+        bool $verified = true
+    ): int
     {
         $stmt = $this->db->prepare(
-            'INSERT INTO users (full_name, email, password_hash, is_active, locked_until) VALUES (?, ?, ?, ?, ?)'
+            'INSERT INTO users (
+                full_name, email, email_verified_at, password_hash, is_active, locked_until
+             ) VALUES (?, ?, ?, ?, ?, ?)'
         );
-        $stmt->execute(['Test user', $email, password_hash('correct-password', PASSWORD_DEFAULT), $isActive, $lockedUntil]);
+        $stmt->execute([
+            'Test user',
+            $email,
+            $verified ? gmdate('Y-m-d H:i:s') : null,
+            password_hash('correct-password', PASSWORD_DEFAULT),
+            $isActive,
+            $lockedUntil,
+        ]);
 
         return (int)$this->db->lastInsertId();
     }

@@ -16,17 +16,20 @@ function applyEmailVerificationMigration(PDO $pdo): void
         'email_verification_expires_at' => 'DATETIME NULL',
     ];
 
+    $isInitialMigration = !isset($columns['email_verified_at']);
     foreach ($definitions as $name => $definition) {
         if (!isset($columns[$name])) {
             $pdo->exec("ALTER TABLE users ADD COLUMN {$name} {$definition}");
         }
     }
 
-    $pdo->exec(
-        'UPDATE users
-         SET email_verified_at = CURRENT_TIMESTAMP
-         WHERE email_verified_at IS NULL'
-    );
+    if ($isInitialMigration) {
+        $pdo->exec(
+            'UPDATE users
+             SET email_verified_at = CURRENT_TIMESTAMP
+             WHERE email_verified_at IS NULL'
+        );
+    }
 
     $pdo->exec(
         'CREATE UNIQUE INDEX IF NOT EXISTS idx_users_email_normalized

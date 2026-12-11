@@ -146,6 +146,20 @@ class Order extends BaseModel
         return $stmt->fetchAll();
     }
 
+    public function statusHistory(int $orderId): array
+    {
+        $stmt = $this->db->prepare(
+            'SELECT h.from_status, h.to_status, h.changed_at,
+                    COALESCE(u.full_name, "Utilisateur supprimé") AS actor_name
+             FROM order_status_history h
+             LEFT JOIN users u ON u.id = h.changed_by
+             WHERE h.order_id = ?
+             ORDER BY h.changed_at ASC, h.id ASC'
+        );
+        $stmt->execute([$orderId]);
+        return $stmt->fetchAll();
+    }
+
     public function summary(
         ?int $onlyUserId,
         string $search = '',
@@ -323,6 +337,7 @@ class Order extends BaseModel
                 ]);
             }
 
+            $this->recordStatusChange($orderId, null, 'en_attente', $userId);
             $this->db->exec('COMMIT');
             return $orderId;
         } catch (Throwable $e) {
@@ -336,7 +351,7 @@ class Order extends BaseModel
     /**
      * Annulation atomique d'une commande 'en_attente' et restitution du stock une seule fois (RG-09)
      */
-    public function cancelOrderAtomic(int $orderId): void
+    public function cancelOrderAtomic(int $orderId, ?int $actorId = null): void
     {
         $this->db->exec('BEGIN IMMEDIATE');
         try {
@@ -369,6 +384,7 @@ class Order extends BaseModel
                 $restoreStock->execute([(int)$item['quantity'], (int)$item['product_id']]);
             }
 
+            $this->recordStatusChange($orderId, 'en_attente', 'annulee', $actorId);
             $this->db->exec('COMMIT');
         } catch (Throwable $e) {
             if ($this->db->inTransaction()) {
@@ -378,28 +394,39 @@ class Order extends BaseModel
         }
     }
 
-        public function updateStatus(int $orderId, string $newStatus): void
+    public function updateStatus(int $orderId, string $newStatus, ?int $actorId = null): void
     {
-        $stmt = $this->db->prepare('SELECT status FROM orders WHERE id = ? AND deleted_at IS NULL');
-        $stmt->execute([$orderId]);
-        $current = $stmt->fetchColumn();
+        $this->db->exec('BEGIN IMMEDIATE');
+        try {
+            $stmt = $this->db->prepare('SELECT status FROM orders WHERE id = ? AND deleted_at IS NULL');
+            $stmt->execute([$orderId]);
+            $current = $stmt->fetchColumn();
 
-        if (!$current) {
-            throw new DomainException('Commande introuvable.');
-        }
-        if ($current === 'annulee') {
-            throw new DomainException('Une commande annulée ne peut plus changer de statut.');
-        }
-        if ((self::NEXT_STATUS[$current] ?? null) !== $newStatus) {
-            throw new DomainException('Ce changement de statut n\'est pas autorisé.');
-        }
+            if (!$current) {
+                throw new DomainException('Commande introuvable.');
+            }
+            if ($current === 'annulee') {
+                throw new DomainException('Une commande annulée ne peut plus changer de statut.');
+            }
+            if ((self::NEXT_STATUS[$current] ?? null) !== $newStatus) {
+                throw new DomainException('Ce changement de statut n\'est pas autorisé.');
+            }
 
-        $upd = $this->db->prepare(
-            'UPDATE orders SET status = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND status = ?'
-        );
-        $upd->execute([$newStatus, $orderId, $current]);
-        if ($upd->rowCount() !== 1) {
-            throw new DomainException('Cette commande vient d\'être modifiée par quelqu\'un d\'autre.');
+            $upd = $this->db->prepare(
+                'UPDATE orders SET status = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND status = ?'
+            );
+            $upd->execute([$newStatus, $orderId, $current]);
+            if ($upd->rowCount() !== 1) {
+                throw new DomainException('Cette commande vient d\'être modifiée par quelqu\'un d\'autre.');
+            }
+
+            $this->recordStatusChange($orderId, (string)$current, $newStatus, $actorId);
+            $this->db->exec('COMMIT');
+        } catch (Throwable $e) {
+            if ($this->db->inTransaction()) {
+                $this->db->exec('ROLLBACK');
+            }
+            throw $e;
         }
     }
 
@@ -587,6 +614,19 @@ class Order extends BaseModel
         }
 
         return ['WHERE ' . implode(' AND ', $conditions), $params];
+    }
+
+    private function recordStatusChange(
+        int $orderId,
+        ?string $fromStatus,
+        string $toStatus,
+        ?int $actorId
+    ): void {
+        $stmt = $this->db->prepare(
+            'INSERT INTO order_status_history (order_id, from_status, to_status, changed_by)
+             VALUES (?, ?, ?, ?)'
+        );
+        $stmt->execute([$orderId, $fromStatus, $toStatus, $actorId]);
     }
 
     private function bindParams(\PDOStatement $stmt, array $params): void

@@ -8,6 +8,12 @@
         <h1>Mon profil</h1>
         <p class="muted">Gérez vos informations personnelles et votre mot de passe.</p>
     </div>
+
+    {% if user.pending_email %}
+        <p class="muted" role="status">
+            Adresse en attente de confirmation : <strong>{{ user.pending_email|e }}</strong>
+        </p>
+    {% endif %}
 </div>
 
 <section class="card">

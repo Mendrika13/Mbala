@@ -25,6 +25,10 @@ class UserProfileTest extends TestCase
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 full_name TEXT NOT NULL,
                 email TEXT NOT NULL UNIQUE,
+                email_verified_at DATETIME NULL,
+                pending_email TEXT NULL,
+                email_verification_token_hash TEXT NULL,
+                email_verification_expires_at DATETIME NULL,
                 password_hash TEXT NOT NULL,
                 role TEXT NOT NULL DEFAULT \'utilisateur\',
                 is_active INTEGER NOT NULL DEFAULT 1,
@@ -153,7 +157,9 @@ class UserProfileTest extends TestCase
             self::assertIsString($contents);
             self::assertStringContainsString('employee@example.test', $contents);
             self::assertStringContainsString('/mot-de-passe-reinitialiser?token=' . $token, $contents);
-            self::assertSame(0600, fileperms($filePath) & 0777);
+            if (PHP_OS_FAMILY !== 'Windows') {
+                self::assertSame(0600, fileperms($filePath) & 0777);
+            }
         } finally {
             if (is_file($filePath)) {
                 unlink($filePath);

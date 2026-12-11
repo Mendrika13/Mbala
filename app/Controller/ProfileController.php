@@ -7,6 +7,7 @@ namespace App\Controller;
 use App\Middleware\AuthMiddleware;
 use App\Model\AuditLog;
 use App\Model\User;
+use App\Utils\EmailVerificationMailer;
 use App\Utils\Session;
 use App\Utils\Validator;
 use Flight;
@@ -48,7 +49,10 @@ class ProfileController
         }
 
         $users = new User();
-        if (!isset($errors['email']) && $users->emailExists($email, (int)$user['id'])) {
+        if (!isset($errors['email']) && (
+            $users->emailExists($email, (int)$user['id'])
+            || $users->pendingEmailExists($email, (int)$user['id'])
+        )) {
             $errors['email'] = 'Cette adresse e-mail est déjà associée à un compte.';
         }
 
@@ -57,10 +61,24 @@ class ProfileController
             return;
         }
 
+        $emailChanged = mb_strtolower((string)$user['email']) !== $email;
         try {
-            $users->updateProfile((int)$user['id'], $fullName, $email);
+            if ($emailChanged) {
+                $token = $users->requestEmailChange((int)$user['id'], $fullName, $email);
+                if (!(new EmailVerificationMailer())->sendLink($email, $token)) {
+                    $users->clearEmailVerificationToken((int)$user['id']);
+                    $users->clearPendingEmail((int)$user['id']);
+                    $this->render($user, ['full_name' => $fullName, 'email' => $email], [
+                        'email' => 'Impossible d’envoyer le lien de confirmation. Réessayez plus tard.',
+                    ]);
+                    return;
+                }
+            } else {
+                $users->updateProfile((int)$user['id'], $fullName, $user['email']);
+            }
         } catch (PDOException $exception) {
-            if (!$users->emailExists($email, (int)$user['id'])) {
+            if (!$users->emailExists($email, (int)$user['id'])
+                && !$users->pendingEmailExists($email, (int)$user['id'])) {
                 throw $exception;
             }
 
@@ -70,15 +88,22 @@ class ProfileController
             return;
         }
 
-        Session::syncUserProfile($fullName, $email);
+        Session::syncUserProfile($fullName, $user['email']);
         (new AuditLog())->log(
             (int)$user['id'],
             'PROFILE_UPDATE',
             'users',
             (int)$user['id'],
-            'Mise à jour du nom et de l’adresse e-mail'
+            $emailChanged
+                ? 'Mise à jour du nom et demande de changement d’adresse e-mail'
+                : 'Mise à jour du nom'
         );
-        Session::flash('success', 'Votre profil a été mis à jour.');
+        Session::flash(
+            'success',
+            $emailChanged
+                ? 'Votre adresse active est conservée. Confirmez la nouvelle adresse avec le lien envoyé.'
+                : 'Votre profil a été mis à jour.'
+        );
         Flight::redirect('/profile');
     }
 
@@ -140,6 +165,11 @@ class ProfileController
         $user = (new User())->findById((int)$sessionUser['id']);
         if ($user === null) {
             Flight::notFound();
+            return null;
+        }
+        if (empty($user['email_verified_at'])) {
+            Session::flash('error', 'Confirmez votre adresse e-mail avant d’accéder à votre profil.');
+            Flight::redirect('/connexion');
             return null;
         }
 

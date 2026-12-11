@@ -226,9 +226,13 @@ class AuthController
     {
         $token = Validator::cleanString($_GET['token'] ?? '', 64);
         $confirmed = (new User())->confirmEmail($token);
+        $sessionUser = Session::user();
+        if ($confirmed !== null && $sessionUser !== null && (int)$sessionUser['id'] === $confirmed['id']) {
+            Session::syncUserProfile((string)$sessionUser['full_name'], $confirmed['email']);
+        }
 
         Flight::renderView('auth/email_verification.twig', [
-            'success' => $confirmed,
+            'success' => $confirmed !== null,
         ]);
     }
 
@@ -250,6 +254,18 @@ class AuthController
 
             if ($user && empty($user['email_verified_at'])) {
                 $this->sendEmailVerification($userModel, (int)$user['id'], $email);
+            } elseif (Validator::isValidEmail($email)) {
+                $pendingUser = $userModel->findByPendingEmail($email);
+                if ($pendingUser) {
+                    $token = $userModel->requestEmailChange(
+                        (int)$pendingUser['id'],
+                        (string)$pendingUser['full_name'],
+                        $email
+                    );
+                    if (!(new EmailVerificationMailer())->sendLink($email, $token)) {
+                        $userModel->clearEmailVerificationToken((int)$pendingUser['id']);
+                    }
+                }
             }
         }
 

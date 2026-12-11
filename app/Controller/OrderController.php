@@ -79,11 +79,18 @@ class OrderController
             return;
         }
 
+        $user = Session::user();
+        $statusHistory = $this->canViewStatusHistory($user)
+            ? (new Order())->statusHistory($id)
+            : [];
+
         Flight::renderView('orders/show.twig', [
             'order' => $order,
             'statuses' => Order::STATUSES,
             'can_modify' => $this->canModify($order),
             'next_status' => Order::NEXT_STATUS[$order['status']] ?? null,
+            'status_history' => $statusHistory,
+            'can_view_status_history' => $this->canViewStatusHistory($user),
         ]);
     }
 
@@ -282,7 +289,7 @@ class OrderController
         }
 
         try {
-            $model->updateStatus($id, $next);
+            $model->updateStatus($id, $next, (int)Session::user()['id']);
         } catch (DomainException $e) {
             Session::flash('error', $e->getMessage());
             Flight::redirect("/commandes/{$id}");
@@ -304,7 +311,7 @@ class OrderController
         }
 
         try {
-            $model->cancelOrderAtomic($id);
+            $model->cancelOrderAtomic($id, (int)Session::user()['id']);
         } catch (DomainException $e) {
             Session::flash('error', $e->getMessage());
             Flight::redirect("/commandes/{$id}");
@@ -398,6 +405,12 @@ class OrderController
         $user = Session::user();
         return in_array($user['role'], ['gestionnaire', 'administrateur'], true)
             || (int)$order['user_id'] === (int)$user['id'];
+    }
+
+    private function canViewStatusHistory(?array $user): bool
+    {
+        return $user !== null
+            && in_array($user['role'], ['gestionnaire', 'administrateur'], true);
     }
 
     private function forbid(): void
