@@ -123,7 +123,17 @@ Pour vérifier également l'analyse statique :
 composer analyse
 ```
 
-## 8. Structure principale du projet
+## 8. Réinitialisation du mot de passe en développement
+
+La demande est limitée à 3 fois par adresse et 10 fois par adresse IP sur une période de 15 minutes. La réponse affichée reste identique, que l'adresse existe ou non.
+
+Pour cette version de démonstration, le lien de réinitialisation est écrit dans `app/log/password-reset-links.log`, un fichier ignoré par Git et situé hors du dossier public. En local, ouvrir le lien en ajoutant l'adresse de l'application, par exemple `http://localhost:8000`, avant le chemin enregistré. Ce mécanisme est réservé au développement ; le remplacer par un service d'envoi d'e-mail avant tout déploiement.
+
+Les jetons sont conservés sous forme d'empreinte en base, expirent après une heure et ne peuvent être utilisés qu'une fois.
+
+Sur une base existante, appliquer la migration en attente avec `php vendor/bin/runway migrate`. Ne pas relancer `php database/init.php` pour mettre à jour une base à conserver : cette commande la supprime et la recrée.
+
+## 9. Structure principale du projet
 
 ```text
 Mbala/

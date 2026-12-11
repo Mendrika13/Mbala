@@ -6,6 +6,7 @@ namespace App\Controller;
 
 use App\Model\AuditLog;
 use App\Model\User;
+use App\Utils\PasswordResetMailer;
 use App\Utils\Session;
 use App\Utils\Validator;
 use Flight;
@@ -144,15 +145,71 @@ class AuthController
     {
         $email = Validator::cleanString($_POST['email'] ?? '', 180);
         $userModel = new User();
-        $user = $userModel->findByEmailWithAuth($email);
+        $ipAddress = (string)($_SERVER['REMOTE_ADDR'] ?? 'unknown');
+        $rateLimited = $userModel->isPasswordResetRateLimited($email, $ipAddress);
+        if (!$rateLimited) {
+            $userModel->recordPasswordResetRequest($email, $ipAddress);
+        }
+        $user = Validator::isValidEmail($email) ? $userModel->findByEmailWithAuth($email) : null;
 
-        if ($user && (int)$user['is_active'] === 1) {
+        if (!$rateLimited && $user && (int)$user['is_active'] === 1) {
             $token = $userModel->createPasswordResetToken((int)$user['id']);
-            (new AuditLog())->log((int)$user['id'], 'PASSWORD_RESET_REQUEST', 'users', (int)$user['id'], "Jeton généré : {$token}");
+            if ((new PasswordResetMailer())->sendLink($email, $token)) {
+                (new AuditLog())->log((int)$user['id'], 'PASSWORD_RESET_REQUEST', 'users', (int)$user['id'], 'Demande de réinitialisation enregistrée.');
+            } else {
+                $userModel->clearPasswordResetToken((int)$user['id']);
+            }
         }
 
         // Réponse neutre systématique
         Session::flash('success', 'Si cette adresse e-mail existe dans notre système, une procédure de réinitialisation a été enregistrée.');
+        Flight::redirect('/connexion');
+    }
+
+    public function resetPasswordForm(): void
+    {
+        $token = Validator::cleanString($_GET['token'] ?? '', 64);
+        if (!(new User())->isPasswordResetTokenValid($token)) {
+            Session::flash('error', 'Ce lien de réinitialisation est invalide ou expiré.');
+            Flight::redirect('/mot-de-passe-oublie');
+            return;
+        }
+
+        Flight::renderView('auth/reset_password.twig', ['token' => $token, 'errors' => []]);
+    }
+
+    public function resetPassword(): void
+    {
+        $userModel = new User();
+        $token = Validator::cleanString($_POST['token'] ?? '', 64);
+        if (!$userModel->isPasswordResetTokenValid($token)) {
+            Session::flash('error', 'Ce lien de réinitialisation est invalide ou expiré.');
+            Flight::redirect('/mot-de-passe-oublie');
+            return;
+        }
+
+        $password = (string)($_POST['password'] ?? '');
+        $confirmation = (string)($_POST['password_confirm'] ?? '');
+        $errors = [];
+        if (mb_strlen($password) < 8) {
+            $errors['password'] = 'Le mot de passe doit contenir au moins 8 caractères.';
+        }
+        if ($password !== $confirmation) {
+            $errors['password_confirm'] = 'La confirmation du mot de passe ne correspond pas.';
+        }
+
+        if ($errors !== []) {
+            Flight::renderView('auth/reset_password.twig', ['token' => $token, 'errors' => $errors]);
+            return;
+        }
+
+        if (!$userModel->resetPasswordWithToken($token, $password)) {
+            Session::flash('error', 'Ce lien de réinitialisation est invalide ou expiré.');
+            Flight::redirect('/mot-de-passe-oublie');
+            return;
+        }
+
+        Session::flash('success', 'Votre mot de passe a été modifié. Vous pouvez vous connecter.');
         Flight::redirect('/connexion');
     }
 }

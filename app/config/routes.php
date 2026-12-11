@@ -45,6 +45,8 @@ Flight::route('POST /connexion', [AuthController::class, 'login']);
 Flight::route('POST /deconnexion', [AuthController::class, 'logout']);
 Flight::route('GET /mot-de-passe-oublie', [AuthController::class, 'forgotPasswordForm']);
 Flight::route('POST /mot-de-passe-oublie', [AuthController::class, 'forgotPassword']);
+Flight::route('GET /mot-de-passe-reinitialiser', [AuthController::class, 'resetPasswordForm']);
+Flight::route('POST /mot-de-passe-reinitialiser', [AuthController::class, 'resetPassword']);
 
 Flight::route('GET /profile', [ProfileController::class, 'edit']);
 Flight::route('POST /profile', [ProfileController::class, 'update']);
